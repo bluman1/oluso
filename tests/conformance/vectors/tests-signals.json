@@ -1,0 +1,159 @@
+{"format":1,"group":"tests-signals",
+"shared":[
+{"version":"bare","mode":"enforce"},
+{"policy":"bare","rulepack":"oluso-default@2026.12.21.7","rulepack_digest":"ee543b2d25d2b5f58ff694d7e2195dd03468d87b819dc741ecbeb1a02c8e49f3"},
+{"policy":{"$":0},"store":0,"labels":{"$":1}},
+[{"$":2}],
+"Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/159.0.0.0 Safari/537.36",
+"application/json, text/plain, */*",
+"gzip, deflate, br, zstd",
+"\"Chromium\";v=\"159\", \"Not:A-Brand\";v=\"24\", \"Google Chrome\";v=\"159\"",
+{"User-Agent":{"$":4},"Accept":{"$":5},"Accept-Language":"en-US,en;q=0.9","Accept-Encoding":{"$":6},"Sec-Ch-Ua":{"$":7},"Sec-Ch-Ua-Mobile":"?0","Sec-Ch-Ua-Platform":"\"Windows\"","Sec-Fetch-Site":"same-origin","Sec-Fetch-Mode":"cors","Sec-Fetch-Dest":"empty"},
+{"route":"default","fingerprint":"bd1edd97ef69ab26"},
+{"verdict":"block","score":100,"signals":[["oob_callback",100,"points at an out-of-band callback service used to confirm blind attacks",true]],"route":"default","fingerprint":"bd1edd97ef69ab26","sent":true},
+{"policy":{"$":0},"store":1,"labels":{"$":1}},
+{"policy":{"$":0},"store":2,"labels":{"$":1}},
+{"policy":{"$":0},"store":3,"labels":{"$":1}},
+{"policy":{"$":0},"store":4,"labels":{"$":1}},
+["internal_url",100,"URL aimed inside the network: non-public address 169.254.169.254",true],
+{"verdict":"block","score":100,"signals":[{"$":15}],"route":"default","fingerprint":"bd1edd97ef69ab26","sent":true},
+["no_fetch_metadata",25,"browser user agent without the Sec-Fetch headers it always sends"],
+"https://partner.example.com",
+["ua_automation",50,"automation framework in the user agent or client hints"],
+[{"$":19}],
+"Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/159.0.0.0 Safari/537.36",
+{"verdict":"challenge","score":70,"signals":[["scanner_path",70,"path from a vulnerability scanner's word list"]],"route":"default","fingerprint":"bd1edd97ef69ab26","sent":true},
+[["ua_forged",60,"claims to be a browser but lacks the engine token every browser sends"]],
+[{"$":2},{"$":11}],
+[["ua_attack_tool",80,"user agent of a known attack tool or campaign"]]
+],
+"vectors":[
+{"name":"ContentTests.test_a_domain_that_only_ends_like_one_is_not_a_callback","about":"a domain that only ends like one is not a callback","engines":{"$":3},"steps":[
+{"do":"decide","engine":0,"at":1800000000,"request":{"method":"POST","host":"app.example.com","path":"/","headers":{"$":8},"options":{"body":"site=https://mydnslog.cnn.example/"}},"expect":{"$":9}}
+]},
+{"name":"ContentTests.test_dnslog_address_in_a_newsletter_sign_up","about":"dnslog address in a newsletter sign up","engines":{"$":3},"steps":[
+{"do":"decide","engine":0,"at":1800000000,"request":{"method":"POST","host":"app.example.com","path":"/newsletter/","headers":{"$":8},"options":{"body":"email=qa%40x7.dnslog.cn"}},"expect":{"$":10}}
+]},
+{"name":"ContentTests.test_dnslog_link_in_a_landing_page_inquiry","about":"dnslog link in a landing page inquiry","engines":{"$":3},"steps":[
+{"do":"decide","engine":0,"at":1800000000,"request":{"method":"POST","host":"app.example.com","path":"/inquiry/","headers":{"$":8},"options":{"body":"{\"name\": \"QA\", \"message\": \"please check http://r1.fq3kxp.dnslog.cn/a\"}"}},"expect":{"$":10}}
+]},
+{"name":"ContentTests.test_encoded_internal_addresses","about":"encoded internal addresses","engines":[{"$":2},{"$":11},{"$":12},{"$":13},{"$":14},{"policy":{"$":0},"store":5,"labels":{"$":1}},{"policy":{"$":0},"store":6,"labels":{"$":1}},{"policy":{"$":0},"store":7,"labels":{"$":1}},{"policy":{"$":0},"store":8,"labels":{"$":1}},{"policy":{"$":0},"store":9,"labels":{"$":1}}],"steps":[
+{"do":"decide","engine":0,"at":1800000000,"request":{"method":"POST","host":"app.example.com","path":"/","headers":{"$":8},"options":{"body":"{\"url\": \"http://2852039166/latest/\"}"}},"expect":{"$":16}},
+{"do":"decide","engine":1,"at":1800000000,"request":{"method":"POST","host":"app.example.com","path":"/","headers":{"$":8},"options":{"body":"{\"url\": \"http://0xa9fea9fe/latest/\"}"}},"expect":{"$":16}},
+{"do":"decide","engine":2,"at":1800000000,"request":{"method":"POST","host":"app.example.com","path":"/","headers":{"$":8},"options":{"body":"{\"url\": \"http://169.254.169.254.nip.io/\"}"}},"expect":{"verdict":"block","score":100,"signals":[["internal_url",100,"URL aimed inside the network: wildcard DNS name 169.254.169.254.nip.io, which can point at any address",true]],"route":"default","fingerprint":"bd1edd97ef69ab26","sent":true}},
+{"do":"decide","engine":3,"at":1800000000,"request":{"method":"POST","host":"app.example.com","path":"/","headers":{"$":8},"options":{"body":"{\"url\": \"http://metadata.google.internal/computeMetadata/v1/\"}"}},"expect":{"verdict":"block","score":100,"signals":[["internal_url",100,"URL aimed inside the network: internal host name metadata.google.internal",true]],"route":"default","fingerprint":"bd1edd97ef69ab26","sent":true}},
+{"do":"decide","engine":4,"at":1800000000,"request":{"method":"POST","host":"app.example.com","path":"/","headers":{"$":8},"options":{"body":"{\"url\": \"http://127.0.0.1:6379/\"}"}},"expect":{"verdict":"block","score":100,"signals":[["internal_url",100,"URL aimed inside the network: non-public address 127.0.0.1",true]],"route":"default","fingerprint":"bd1edd97ef69ab26","sent":true}},
+{"do":"decide","engine":5,"at":1800000000,"request":{"method":"POST","host":"app.example.com","path":"/","headers":{"$":8},"options":{"body":"{\"url\": \"http://[::1]:8000/admin\"}"}},"expect":{"verdict":"block","score":100,"signals":[["internal_url",100,"URL aimed inside the network: non-public address ::1",true]],"route":"default","fingerprint":"bd1edd97ef69ab26","sent":true}},
+{"do":"decide","engine":6,"at":1800000000,"request":{"method":"POST","host":"app.example.com","path":"/","headers":{"$":8},"options":{"body":"{\"url\": \"http://localhost:8000/\"}"}},"expect":{"verdict":"block","score":100,"signals":[["internal_url",100,"URL aimed inside the network: internal host name localhost",true]],"route":"default","fingerprint":"bd1edd97ef69ab26","sent":true}},
+{"do":"decide","engine":7,"at":1800000000,"request":{"method":"POST","host":"app.example.com","path":"/","headers":{"$":8},"options":{"body":"{\"url\": \"http://[::ffff:169.254.169.254]/\"}"}},"expect":{"$":16}},
+{"do":"decide","engine":8,"at":1800000000,"request":{"method":"POST","host":"app.example.com","path":"/","headers":{"$":8},"options":{"body":"{\"url\": \"http://0251.0376.0251.0376/\"}"}},"expect":{"$":16}},
+{"do":"decide","engine":9,"at":1800000000,"request":{"method":"POST","host":"app.example.com","path":"/","headers":{"$":8},"options":{"body":"{\"url\": \"gopher://hooks.example.org:6379/_INFO\"}"}},"expect":{"verdict":"block","score":100,"signals":[["internal_url",100,"gopher:// URL, which only server-side request forgery uses",true]],"route":"default","fingerprint":"bd1edd97ef69ab26","sent":true}}
+]},
+{"name":"ContentTests.test_injection_strings_in_a_sign_in","about":"injection strings in a sign in","engines":{"$":3},"steps":[
+{"do":"decide","engine":0,"at":1800000000,"request":{"method":"POST","host":"app.example.com","path":"/","headers":{"$":8},"options":{"body":"username=%27+or+1%3D1--&password=x"}},"expect":{"verdict":"block","score":100,"signals":[["injection_probe",50,"contains an injection test string"],["sql_injection",100,"a parameter carries SQL injection: a boolean test, delay, UNION, or comment"]],"route":"default","fingerprint":"bd1edd97ef69ab26","sent":true}}
+]},
+{"name":"ContentTests.test_json_escaped_slashes","about":"json escaped slashes","engines":{"$":3},"steps":[
+{"do":"decide","engine":0,"at":1800000000,"request":{"method":"POST","host":"app.example.com","path":"/","headers":{"$":8},"options":{"body":"{\"url\": \"http:\\/\\/169.254.169.254\\/x\"}"}},"expect":{"$":16}}
+]},
+{"name":"ContentTests.test_public_webhook_url","about":"public webhook url","engines":{"$":3},"steps":[
+{"do":"decide","engine":0,"at":1800000000,"request":{"method":"POST","host":"app.example.com","path":"/","headers":{"$":8},"options":{"body":"{\"url\": \"https://hooks.example.org/in\"}"}},"expect":{"$":9}}
+]},
+{"name":"ContentTests.test_url_in_the_query_string","about":"url in the query string","engines":{"$":3},"steps":[
+{"do":"decide","engine":0,"at":1800000000,"request":{"method":"GET","host":"app.example.com","path":"/import","headers":{"$":8},"options":{"query":"src=http%3A%2F%2F10.0.0.5%2Fadmin"}},"expect":{"verdict":"block","score":100,"signals":[["internal_url",100,"URL aimed inside the network: non-public address 10.0.0.5",true]],"route":"default","fingerprint":"bd1edd97ef69ab26","sent":true}}
+]},
+{"name":"ContentTests.test_webhook_through_an_open_redirect_to_cloud_metadata","about":"webhook through an open redirect to cloud metadata","engines":{"$":3},"steps":[
+{"do":"decide","engine":0,"at":1800000000,"request":{"method":"POST","host":"app.example.com","path":"/api/webhooks/","headers":{"$":8},"options":{"body":"{\"url\": \"https://httpbin.org/redirect-to?url=http://169.254.169.254/latest/meta-data/iam/security-credentials/\"}"}},"expect":{"verdict":"block","score":100,"signals":[["open_redirector",30,"URL through the open redirector httpbin.org"],{"$":15}],"route":"default","fingerprint":"bd1edd97ef69ab26","sent":true}}
+]},
+{"name":"HeaderTests.test_browser_without_accept_language","about":"browser without accept language","engines":{"$":3},"steps":[
+{"do":"decide","engine":0,"at":1800000000,"request":{"method":"GET","host":"app.example.com","path":"/","headers":{"User-Agent":{"$":4},"Accept":{"$":5},"Accept-Encoding":{"$":6},"Sec-Ch-Ua":{"$":7},"Sec-Ch-Ua-Mobile":"?0","Sec-Ch-Ua-Platform":"\"Windows\"","Sec-Fetch-Site":"same-origin","Sec-Fetch-Mode":"cors","Sec-Fetch-Dest":"empty"}},"expect":{"score":30,"signals":[["no_accept_language",30,"browser user agent without Accept-Language"]],"route":"default","fingerprint":"2c295821bf6bd98d"}}
+]},
+{"name":"HeaderTests.test_chrome_without_fetch_metadata","about":"chrome without fetch metadata","engines":{"$":3},"steps":[
+{"do":"decide","engine":0,"at":1800000000,"request":{"method":"GET","host":"app.example.com","path":"/","headers":{"User-Agent":{"$":4},"Accept":{"$":5},"Accept-Language":"en-US,en;q=0.9","Accept-Encoding":{"$":6},"Sec-Ch-Ua":{"$":7},"Sec-Ch-Ua-Mobile":"?0","Sec-Ch-Ua-Platform":"\"Windows\""}},"expect":{"score":25,"signals":[{"$":17}],"route":"default","fingerprint":"bd1edd97ef69ab26"}}
+]},
+{"name":"HeaderTests.test_chromebook_client_hints_match","about":"chromebook client hints match","engines":{"$":3},"steps":[
+{"do":"decide","engine":0,"at":1800000000,"request":{"method":"GET","host":"app.example.com","path":"/","headers":{"User-Agent":"Mozilla/5.0 (X11; CrOS x86_64 14541.0.0) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/159.0.0.0 Safari/537.36","Accept":{"$":5},"Accept-Language":"en-US,en;q=0.9","Accept-Encoding":{"$":6},"Sec-Ch-Ua":{"$":7},"Sec-Ch-Ua-Mobile":"?0","Sec-Ch-Ua-Platform":"\"Chrome OS\"","Sec-Fetch-Site":"same-origin","Sec-Fetch-Mode":"cors","Sec-Fetch-Dest":"empty"}},"expect":{"route":"default","fingerprint":"025b0398d566d75c"}}
+]},
+{"name":"HeaderTests.test_client_hints_that_contradict_the_user_agent","about":"client hints that contradict the user agent","engines":{"$":3},"steps":[
+{"do":"decide","engine":0,"at":1800000000,"request":{"method":"GET","host":"app.example.com","path":"/","headers":{"User-Agent":{"$":4},"Accept":{"$":5},"Accept-Language":"en-US,en;q=0.9","Accept-Encoding":{"$":6},"Sec-Ch-Ua":{"$":7},"Sec-Ch-Ua-Mobile":"?0","Sec-Ch-Ua-Platform":"\"macOS\"","Sec-Fetch-Site":"same-origin","Sec-Fetch-Mode":"cors","Sec-Fetch-Dest":"empty"}},"expect":{"score":40,"signals":[["client_hints_mismatch",40,"client hints say macos, user agent says windows"]],"route":"default","fingerprint":"576b520534affee6"}}
+]},
+{"name":"HeaderTests.test_forged_origin_from_a_full_browser_user_agent","about":"forged origin from a full browser user agent","engines":{"$":3},"steps":[
+{"do":"decide","engine":0,"at":1800000000,"request":{"method":"POST","host":"app.example.com","path":"/","headers":{"User-Agent":{"$":4},"Accept":{"$":5},"Accept-Language":"en-US,en;q=0.9","Accept-Encoding":{"$":6},"Origin":{"$":18}}},"expect":{"score":40,"signals":[["origin_without_fetch_metadata",40,"sets Origin like a browser but lacks the Sec-Fetch headers that browser always sends"]],"route":"default","fingerprint":"2fd5dcc957746b03"}}
+]},
+{"name":"HeaderTests.test_headless_brand_in_client_hints","about":"headless brand in client hints","engines":{"$":3},"steps":[
+{"do":"decide","engine":0,"at":1800000000,"request":{"method":"GET","host":"app.example.com","path":"/","headers":{"User-Agent":{"$":4},"Accept":{"$":5},"Accept-Language":"en-US,en;q=0.9","Accept-Encoding":{"$":6},"Sec-Ch-Ua":"\"HeadlessChrome\";v=\"159\", \"Chromium\";v=\"159\"","Sec-Ch-Ua-Mobile":"?0","Sec-Ch-Ua-Platform":"\"Windows\"","Sec-Fetch-Site":"same-origin","Sec-Fetch-Mode":"cors","Sec-Fetch-Dest":"empty"}},"expect":{"score":50,"signals":{"$":20},"route":"default","fingerprint":"0141f8dead671352"}}
+]},
+{"name":"HeaderTests.test_headless_chrome_without_fetch_metadata","about":"headless chrome without fetch metadata","engines":{"$":3},"steps":[
+{"do":"decide","engine":0,"at":1800000000,"request":{"method":"GET","host":"app.example.com","path":"/","headers":{"User-Agent":{"$":21},"Accept":{"$":5},"Accept-Language":"en-US,en;q=0.9","Accept-Encoding":{"$":6},"Sec-Ch-Ua":{"$":7},"Sec-Ch-Ua-Mobile":"?0","Sec-Ch-Ua-Platform":"\"Windows\""}},"expect":{"verdict":"challenge","score":75,"signals":[{"$":19},{"$":17}],"route":"default","fingerprint":"44691ddb04950b57","sent":true}}
+]},
+{"name":"NetworkTests.test_an_ordinary_mobile_carrier_address","about":"an ordinary mobile carrier address","engines":{"$":3},"steps":[
+{"do":"decide","engine":0,"at":1800000000,"request":{"method":"GET","host":"app.example.com","path":"/","headers":{"$":8},"options":{"ip":"192.0.2.20","country":"BR","asn":64511}},"expect":{"$":9}}
+]},
+{"name":"NetworkTests.test_datacenter","about":"datacenter","engines":{"$":3},"steps":[
+{"do":"decide","engine":0,"at":1800000000,"request":{"method":"GET","host":"app.example.com","path":"/","headers":{"$":8},"options":{"asn":16509}},"expect":{"score":20,"signals":[["datacenter",20,"hosting network (Amazon), not a home or mobile one"]],"route":"default","fingerprint":"bd1edd97ef69ab26"}}
+]},
+{"name":"NetworkTests.test_tor","about":"tor","engines":{"$":3},"steps":[
+{"do":"decide","engine":0,"at":1800000000,"request":{"method":"GET","host":"app.example.com","path":"/","headers":{"$":8},"options":{"country":"T1"}},"expect":{"score":40,"signals":[["tor",40,"Tor exit node"]],"route":"default","fingerprint":"bd1edd97ef69ab26"}}
+]},
+{"name":"PathTests.test_app_paths","about":"app paths","engines":[{"$":2},{"$":11},{"$":12}],"steps":[
+{"do":"decide","engine":0,"at":1800000000,"request":{"method":"GET","host":"app.example.com","path":"/api/v1/customers/","headers":{"$":8}},"expect":{"$":9}},
+{"do":"decide","engine":1,"at":1800000000,"request":{"method":"GET","host":"app.example.com","path":"/billing/api/v1/auth/login/","headers":{"$":8}},"expect":{"$":9}},
+{"do":"decide","engine":2,"at":1800000000,"request":{"method":"GET","host":"app.example.com","path":"/environment-report","headers":{"$":8}},"expect":{"$":9}}
+]},
+{"name":"PathTests.test_scanner_paths","about":"scanner paths","engines":[{"$":2},{"$":11},{"$":12},{"$":13},{"$":14}],"steps":[
+{"do":"decide","engine":0,"at":1800000000,"request":{"method":"GET","host":"app.example.com","path":"/.env","headers":{"$":8}},"expect":{"$":22}},
+{"do":"decide","engine":1,"at":1800000000,"request":{"method":"GET","host":"app.example.com","path":"/api/.git/config","headers":{"$":8}},"expect":{"$":22}},
+{"do":"decide","engine":2,"at":1800000000,"request":{"method":"GET","host":"app.example.com","path":"/wp-admin/js/","headers":{"$":8}},"expect":{"$":22}},
+{"do":"decide","engine":3,"at":1800000000,"request":{"method":"GET","host":"app.example.com","path":"/backup.zip","headers":{"$":8}},"expect":{"$":22}},
+{"do":"decide","engine":4,"at":1800000000,"request":{"method":"GET","host":"app.example.com","path":"/(X(A))/a","headers":{"$":8}},"expect":{"$":22}}
+]},
+{"name":"RealClientsTests.test_a_log_that_kept_only_the_user_agent_does_not_look_like_a_bot","about":"a log that kept only the user agent does not look like a bot","engines":{"$":3},"steps":[
+{"do":"decide","engine":0,"at":1800000000,"request":{"method":"GET","host":"app.example.com","path":"/","headers":{"User-Agent":{"$":4}},"options":{"headers_complete":false}},"expect":{"route":"default","fingerprint":"6e5a3ff29920e44b"}}
+]},
+{"name":"RealClientsTests.test_android_app_raises_nothing","about":"android app raises nothing","engines":{"$":3},"steps":[
+{"do":"decide","engine":0,"at":1800000000,"request":{"method":"GET","host":"app.example.com","path":"/","headers":{"User-Agent":"okhttp/4.12.0","Accept-Encoding":"gzip"}},"expect":{"route":"default","fingerprint":"196bac9f9da1cb01"}}
+]},
+{"name":"RealClientsTests.test_current_chrome_raises_nothing","about":"current chrome raises nothing","engines":{"$":3},"steps":[
+{"do":"decide","engine":0,"at":1800000000,"request":{"method":"GET","host":"app.example.com","path":"/api/v1/orders/","headers":{"$":8}},"expect":{"$":9}}
+]},
+{"name":"RealClientsTests.test_in_app_webview_without_fetch_metadata_raises_nothing","about":"in app webview without fetch metadata raises nothing","engines":{"$":3},"steps":[
+{"do":"decide","engine":0,"at":1800000000,"request":{"method":"GET","host":"app.example.com","path":"/","headers":{"User-Agent":"Mozilla/5.0 (Linux; Android 10; K; wv) AppleWebKit/537.36 (KHTML, like Gecko) Version/4.0 Chrome/120.0.6099.230 Mobile Safari/537.36","Accept":"*/*","Accept-Language":"en-GB,en;q=0.9"}},"expect":{"route":"default","fingerprint":"56ddcf779cf3c258"}}
+]},
+{"name":"RealClientsTests.test_old_iphone_without_fetch_metadata_raises_nothing","about":"old iphone without fetch metadata raises nothing","engines":{"$":3},"steps":[
+{"do":"decide","engine":0,"at":1800000000,"request":{"method":"POST","host":"app.example.com","path":"/","headers":{"User-Agent":"Mozilla/5.0 (iPhone; CPU iPhone OS 15_7 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/15.6 Mobile/15E148 Safari/604.1","Accept":"*/*","Accept-Language":"en-GB,en;q=0.9","Origin":"https://app.example.com"}},"expect":{"route":"default","fingerprint":"cd84f0bb672d9622"}}
+]},
+{"name":"UserAgentTests.test_command_line_tools","about":"command line tools","engines":{"$":3},"steps":[
+{"do":"decide","engine":0,"at":1800000000,"request":{"method":"GET","host":"app.example.com","path":"/","headers":{"User-Agent":"curl/7.88.1","Accept":"*/*"}},"expect":{"score":25,"signals":[["ua_tool",25,"command-line tool or HTTP library"]],"route":"default","fingerprint":"1da500ac39940b4b"}}
+]},
+{"name":"UserAgentTests.test_compatible_crawler_is_not_forged","about":"compatible crawler is not forged","engines":{"$":3},"steps":[
+{"do":"decide","engine":0,"at":1800000000,"request":{"method":"GET","host":"app.example.com","path":"/","headers":{"User-Agent":"Mozilla/5.0 (compatible; Googlebot/2.1; +http://www.google.com/bot.html)"}},"expect":{"route":"default","fingerprint":"4f31c8902f719239"}}
+]},
+{"name":"UserAgentTests.test_forged_mozilla_without_gecko","about":"forged mozilla without gecko","engines":{"$":3},"steps":[
+{"do":"decide","engine":0,"at":1800000000,"request":{"method":"GET","host":"app.example.com","path":"/","headers":{"User-Agent":"Mozilla/5.0 (X11; Linux) SomeBot"}},"expect":{"verdict":"challenge","score":60,"signals":{"$":23},"route":"default","fingerprint":"b9e9680c05ef56db","sent":true}}
+]},
+{"name":"UserAgentTests.test_headless_chrome","about":"headless chrome","engines":{"$":3},"steps":[
+{"do":"decide","engine":0,"at":1800000000,"request":{"method":"GET","host":"app.example.com","path":"/","headers":{"User-Agent":{"$":21},"Accept":{"$":5},"Accept-Language":"en-US,en;q=0.9","Accept-Encoding":{"$":6},"Sec-Ch-Ua":{"$":7},"Sec-Ch-Ua-Mobile":"?0","Sec-Ch-Ua-Platform":"\"Windows\"","Sec-Fetch-Site":"same-origin","Sec-Fetch-Mode":"cors","Sec-Fetch-Dest":"empty"}},"expect":{"score":50,"signals":{"$":20},"route":"default","fingerprint":"44691ddb04950b57"}}
+]},
+{"name":"UserAgentTests.test_incident_bot_truncated_user_agent","about":"incident bot truncated user agent","engines":{"$":3},"steps":[
+{"do":"decide","engine":0,"at":1800000000,"request":{"method":"POST","host":"app.example.com","path":"/","headers":{"User-Agent":"Mozilla/5.0 (Windows NT 10.0; Win64; x64)","Origin":{"$":18},"Accept":"*/*"}},"expect":{"verdict":"challenge","score":60,"signals":{"$":23},"route":"default","fingerprint":"3e85a9de21378a82","sent":true}}
+]},
+{"name":"UserAgentTests.test_incident_campaign_names_are_in_the_incident_pack_only","about":"incident campaign names are in the incident pack only","engines":{"$":24},"steps":[
+{"do":"decide","engine":0,"at":1800000000,"request":{"method":"GET","host":"app.example.com","path":"/","headers":{"User-Agent":"bissa-nemesiis/1.0"}},"expect":{"route":"default","fingerprint":"379a8edcc146952f"}},
+{"do":"decide","engine":1,"at":1800000000,"request":{"method":"GET","host":"app.example.com","path":"/","headers":{"User-Agent":"Mozlila/5.0"}},"expect":{"route":"default","fingerprint":"f646146961df4677"}}
+]},
+{"name":"UserAgentTests.test_missing_user_agent","about":"missing user agent","engines":{"$":3},"steps":[
+{"do":"decide","engine":0,"at":1800000000,"request":{"method":"GET","host":"app.example.com","path":"/","headers":{"Accept":"*/*"}},"expect":{"score":40,"signals":[["ua_missing",40,"no user agent"]],"route":"default","fingerprint":"26079b933faa3b51"}}
+]},
+{"name":"UserAgentTests.test_old_mobile_chrome_is_not_stale","about":"old mobile chrome is not stale","engines":{"$":3},"steps":[
+{"do":"decide","engine":0,"at":1800000000,"request":{"method":"GET","host":"app.example.com","path":"/","headers":{"User-Agent":"Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) Version/4.0 Chrome/120.0.6099.230 Mobile Safari/537.36","Accept":"*/*","Accept-Language":"en-GB","Sec-Fetch-Site":"same-origin","Sec-Fetch-Mode":"cors"}},"expect":{"route":"default","fingerprint":"c8c12ff2bbef3dc2"}}
+]},
+{"name":"UserAgentTests.test_scanner_tool_names","about":"scanner tool names","engines":{"$":24},"steps":[
+{"do":"decide","engine":0,"at":1800000000,"request":{"method":"GET","host":"app.example.com","path":"/","headers":{"User-Agent":"sqlmap/1.8"}},"expect":{"verdict":"challenge","score":80,"signals":{"$":25},"route":"default","fingerprint":"0301cadebe4f79a4","sent":true}},
+{"do":"decide","engine":1,"at":1800000000,"request":{"method":"GET","host":"app.example.com","path":"/","headers":{"User-Agent":"Nuclei - Open-source project (github.com/projectdiscovery/nuclei)"}},"expect":{"verdict":"challenge","score":80,"signals":{"$":25},"route":"default","fingerprint":"6e525b9cd75602e8","sent":true}}
+]},
+{"name":"UserAgentTests.test_windows_7_on_its_last_chrome_is_not_stale","about":"windows 7 on its last chrome is not stale","engines":{"$":3},"steps":[
+{"do":"decide","engine":0,"at":1800000000,"request":{"method":"GET","host":"app.example.com","path":"/","headers":{"User-Agent":"Mozilla/5.0 (Windows NT 6.1; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/109.0.0.0 Safari/537.36","Accept":{"$":5},"Accept-Language":"en-US,en;q=0.9","Accept-Encoding":{"$":6},"Sec-Ch-Ua":"\"Chromium\";v=\"109\", \"Not:A-Brand\";v=\"24\", \"Google Chrome\";v=\"109\"","Sec-Ch-Ua-Mobile":"?0","Sec-Ch-Ua-Platform":"\"Windows\"","Sec-Fetch-Site":"same-origin","Sec-Fetch-Mode":"cors","Sec-Fetch-Dest":"empty"}},"expect":{"route":"default","fingerprint":"0ca68e19463d7941"}}
+]},
+{"name":"UserAgentTests.test_year_old_desktop_chrome_is_stale","about":"year old desktop chrome is stale","engines":{"$":3},"steps":[
+{"do":"decide","engine":0,"at":1800000000,"request":{"method":"GET","host":"app.example.com","path":"/","headers":{"User-Agent":"Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/121.0.0.0 Safari/537.36","Accept":{"$":5},"Accept-Language":"en-US,en;q=0.9","Accept-Encoding":{"$":6},"Sec-Ch-Ua":"\"Chromium\";v=\"121\", \"Not:A-Brand\";v=\"24\", \"Google Chrome\";v=\"121\"","Sec-Ch-Ua-Mobile":"?0","Sec-Ch-Ua-Platform":"\"Windows\"","Sec-Fetch-Site":"same-origin","Sec-Fetch-Mode":"cors","Sec-Fetch-Dest":"empty"}},"expect":{"score":20,"signals":[["ua_stale_browser",20,"desktop Chrome 121, which auto-update replaced long ago"]],"route":"default","fingerprint":"6b62b9ae5149af6d"}}
+]}
+]}

@@ -1,0 +1,12 @@
+{
+  "labels": [
+    {"name": "password-spray-dec13", "kind": "attack", "hosts": ["api.example.com"],
+     "start": "2026-12-13T21:00:00Z", "end": "2026-12-14T00:00:00Z", "ua_contains": ["Chrome/121.0.0.0"]},
+    {"name": "scanner-bare-user-agent", "kind": "attack", "ua_equals": ["Mozilla/5.0"]},
+    {"name": "sms-gateway", "kind": "good", "ips": ["192.0.2.10", "192.0.2.11"]},
+    {"name": "payment-processor", "kind": "good", "ips": ["192.0.2.20", "192.0.2.21"]},
+    {"name": "signed-in-users", "kind": "good",
+     "sessions_from": {"path_prefixes": ["/api/v1/auth/login/"], "methods": ["POST"], "statuses": [200]}},
+    {"name": "our-own-tests", "kind": "other", "cidrs": ["198.51.100.0/24"]}
+  ]
+}

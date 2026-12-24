@@ -1,0 +1,1 @@
+{"POLICY": "/cfg/policy.json", "CHALLENGE_SECRET": "proxy test secret, long enough", "TRUSTED_PROXIES": ["172.30.99.8/29"], "API_TOKEN": "proxy test token", "PROXY": "traefik"}

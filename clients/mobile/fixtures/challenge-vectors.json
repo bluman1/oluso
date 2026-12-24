@@ -1,0 +1,99 @@
+{
+  "algorithm": "sha256-leading-zero-bits",
+  "solutions": [
+    {
+      "token": "v1.abcdef0123456789.1800000000.1.0011223344556677.0123456789abcdef0123456789abcdef",
+      "difficulty": 1,
+      "answer": "0",
+      "sha256": "3ff10ad1c8b159d7fd4131bd72209d61e6f21fb1acf2d93d86bbd35fa7074c7b",
+      "bits": 2
+    },
+    {
+      "token": "v1.abcdef0123456789.1800000000.8.0011223344556677.0123456789abcdef0123456789abcdef",
+      "difficulty": 8,
+      "answer": "57",
+      "sha256": "00557d6b2026a57c231c1ce8a7b52307f8967cd3b60c048f6ef8df8946792257",
+      "bits": 9
+    },
+    {
+      "token": "v1.abcdef0123456789.1800000000.10.0011223344556677.0123456789abcdef0123456789abcdef",
+      "difficulty": 10,
+      "answer": "218",
+      "sha256": "0010abf7c4d1e54ea0f99be19a842df345bfefd0c05a5fa2d33f25d0bdb8f6ea",
+      "bits": 11
+    },
+    {
+      "token": "v1.abcdef0123456789.1800000000.12.0011223344556677.0123456789abcdef0123456789abcdef",
+      "difficulty": 12,
+      "answer": "2406",
+      "sha256": "0008c194a331a614e9b894eb5687c635eb6483ff471cc487eba5c85ef2fb341c",
+      "bits": 12
+    },
+    {
+      "token": "v1.abcdef0123456789.1800000000.14.0011223344556677.0123456789abcdef0123456789abcdef",
+      "difficulty": 14,
+      "answer": "13458",
+      "sha256": "00021210942b77816e8f89d48cc1c974bf625add92df5d6bc0f2e733fd059a1e",
+      "bits": 14
+    },
+    {
+      "token": "v1.00ff00ff00ff00ff.1800000300.8.8899aabbccddeeff.fedcba9876543210fedcba9876543210",
+      "difficulty": 8,
+      "answer": "258",
+      "sha256": "00561303708a4403d2914adb1b83a3cf81d523215daae81051868d63f3cd17cd",
+      "bits": 9
+    },
+    {
+      "token": "v1.00ff00ff00ff00ff.1800000300.13.8899aabbccddeeff.fedcba9876543210fedcba9876543210",
+      "difficulty": 13,
+      "answer": "6496",
+      "sha256": "0005b283fcdfdc01082374205986afd81971c7434881659f5e93be26c9c5ca08",
+      "bits": 13
+    },
+    {
+      "token": "v1.00ff00ff00ff00ff.1800000300.16.8899aabbccddeeff.fedcba9876543210fedcba9876543210",
+      "difficulty": 16,
+      "answer": "41655",
+      "sha256": "0000007a1dbe0e1f5a223460f7ee2ce980ee7fb36109939b662cd82fac43b67e",
+      "bits": 25
+    }
+  ],
+  "leading_zero_bits": [
+    {
+      "digest": "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
+      "bits": 0
+    },
+    {
+      "digest": "8000000000000000000000000000000000000000000000000000000000000000",
+      "bits": 0
+    },
+    {
+      "digest": "7fffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
+      "bits": 1
+    },
+    {
+      "digest": "01ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
+      "bits": 7
+    },
+    {
+      "digest": "00ff000000000000000000000000000000000000000000000000000000000000",
+      "bits": 8
+    },
+    {
+      "digest": "0001ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
+      "bits": 15
+    },
+    {
+      "digest": "0000001f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f",
+      "bits": 27
+    },
+    {
+      "digest": "0000000000000000000000000000000000000000000000000000000000000001",
+      "bits": 255
+    },
+    {
+      "digest": "0000000000000000000000000000000000000000000000000000000000000000",
+      "bits": 256
+    }
+  ]
+}

@@ -1,0 +1,9 @@
+{
+  // Run it with: npx wrangler dev --local
+  "name": "oluso-worker-test",
+  "main": "worker.js",
+  "compatibility_date": "2026-06-01",
+  "durable_objects": { "bindings": [{ "name": "OLUSO_COUNTERS", "class_name": "OlusoCounters" }] },
+  "exports": { "OlusoCounters": { "type": "durable-object", "storage": "sqlite" } },
+  "vars": { "OLUSO_TARGET_SALT": "a salt for local tests", "OLUSO_CHALLENGE_SECRET": "a secret for local tests only" }
+}

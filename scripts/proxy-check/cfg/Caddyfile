@@ -1,0 +1,11 @@
+:80 {
+	handle /.oluso/challenge {
+		reverse_proxy 172.30.99.21:9180
+	}
+	handle {
+		forward_auth 172.30.99.21:9180 {
+			uri /auth
+		}
+		reverse_proxy 172.30.99.30:8000
+	}
+}

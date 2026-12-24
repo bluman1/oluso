@@ -1,0 +1,12 @@
+{"format":1,"group":"tests-fragments",
+"shared":[
+{"version":"bare","mode":"enforce"},
+{"policy":"bare","rulepack":"oluso-default@2026.12.21.7","rulepack_digest":"ee543b2d25d2b5f58ff694d7e2195dd03468d87b819dc741ecbeb1a02c8e49f3"},
+{"User-Agent":"Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/159.0.0.0 Safari/537.36","Accept":"application/json, text/plain, */*","Accept-Language":"en-US,en;q=0.9","Accept-Encoding":"gzip, deflate, br, zstd","Sec-Ch-Ua":"\"Chromium\";v=\"159\", \"Not:A-Brand\";v=\"24\", \"Google Chrome\";v=\"159\"","Sec-Ch-Ua-Mobile":"?0","Sec-Ch-Ua-Platform":"\"Windows\"","Sec-Fetch-Site":"same-origin","Sec-Fetch-Mode":"cors","Sec-Fetch-Dest":"empty"}
+],
+"vectors":[
+{"name":"SignalTests.test_a_hash_in_the_target_is_a_hard_signal","about":"a hash in the target is a hard signal","engines":[{"policy":{"$":0},"store":0,"labels":{"$":1}},{"policy":{"$":0},"store":1,"labels":{"$":1}}],"steps":[
+{"do":"decide","engine":0,"at":1800000000,"request":{"method":"GET","host":"app.example.com","path":"/dashboard","headers":{"$":2},"options":{"fragment":true}},"expect":{"verdict":"block","score":100,"signals":[["target_fragment",100,"a # in the request target, which no browser sends and servers read in different ways, so the path Oluso judges may not be the one the app serves",true]],"route":"default","fingerprint":"bd1edd97ef69ab26","sent":true}},
+{"do":"decide","engine":1,"at":1800000000,"request":{"method":"GET","host":"app.example.com","path":"/dashboard","headers":{"$":2}},"expect":{"route":"default","fingerprint":"bd1edd97ef69ab26"}}
+]}
+]}

@@ -1,0 +1,8 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Report a vulnerability or a way around a check
+    url: https://github.com/bluman1/oluso/security/advisories/new
+    about: Report it privately. A public issue shows attackers the way in before there is a fix.
+  - name: Share an attacker's behavior
+    url: https://github.com/bluman1/oluso/blob/main/CONTRIBUTING.md#contributing-a-rule
+    about: Turn it into a rule other sites can use.

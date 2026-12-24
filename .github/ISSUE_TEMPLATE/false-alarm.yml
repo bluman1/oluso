@@ -1,0 +1,62 @@
+name: False alarm
+description: Oluso flagged or stopped a request that should have gone through.
+title: "False alarm: "
+labels: ["false alarm"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Leave out request bodies, cookies, tokens, account names, and anything else that identifies a person. Write
+        `x.x.x.x` in place of a client's address.
+  - type: input
+    id: reference
+    attributes:
+      label: Reference
+      description: The `reference` from the event or the error the client saw.
+      placeholder: ol_84ae4874fb02
+    validations:
+      required: true
+  - type: textarea
+    id: event
+    attributes:
+      label: The event Oluso logged
+      description: The `oluso {...}` line, with the address replaced.
+      render: json
+    validations:
+      required: true
+  - type: textarea
+    id: request
+    attributes:
+      label: The request
+      description: The method, the path with any IDs replaced, and the headers that matter, such as the user agent.
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: What you expected
+      description: The verdict you expected, and why the request is legitimate.
+    validations:
+      required: true
+  - type: input
+    id: versions
+    attributes:
+      label: Versions
+      description: Oluso's version or commit, and the `policy` and `rulepack` values from the event.
+    validations:
+      required: true
+  - type: dropdown
+    id: runtime
+    attributes:
+      label: Where it runs
+      options:
+        - Cloudflare Workers
+        - Vercel or Next.js
+        - Netlify, Deno, Bun, or another fetch handler
+        - Express, Fastify, or node:http
+        - Django
+        - WSGI or ASGI
+        - Sidecar, from PHP, WordPress, Go, or another language
+        - Sidecar, behind a reverse proxy
+    validations:
+      required: true

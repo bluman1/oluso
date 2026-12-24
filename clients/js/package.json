@@ -1,0 +1,30 @@
+{
+  "name": "oluso",
+  "version": "0.1.0",
+  "description": "Oluso's decision engine in JavaScript, and a client for its sidecar",
+  "license": "Apache-2.0",
+  "author": "Michael Ogundare",
+  "repository": { "type": "git", "url": "git+https://github.com/bluman1/oluso.git", "directory": "clients/js" },
+  "homepage": "https://github.com/bluman1/oluso/tree/main/clients/js#readme",
+  "bugs": "https://github.com/bluman1/oluso/issues",
+  "type": "module",
+  "engines": { "node": ">=22" },
+  "sideEffects": false,
+  "files": ["src", "types", "docs", "rulepacks", "README.md"],
+  "exports": {
+    ".": { "types": "./types/client.d.ts", "default": "./src/client.js" },
+    "./express": { "types": "./types/express.d.ts", "default": "./src/express.js" },
+    "./fastify": { "types": "./types/fastify.d.ts", "default": "./src/fastify.js" },
+    "./http": { "types": "./types/http.d.ts", "default": "./src/http.js" },
+    "./fetch": { "types": "./types/fetch.d.ts", "default": "./src/fetch.js" },
+    "./next": { "types": "./types/next.d.ts", "default": "./src/next.js" },
+    "./engine": { "types": "./types/engine.d.ts", "default": "./src/engine/index.js" },
+    "./stores/memory": { "types": "./types/stores/memory.d.ts", "default": "./src/stores/memory.js" },
+    "./stores/redis-rest": { "types": "./types/stores/redis-rest.d.ts", "default": "./src/stores/redis-rest.js" },
+    "./stores/redis-tcp": { "types": "./types/stores/redis-tcp.d.ts", "default": "./src/stores/redis-tcp.js" },
+    "./stores/durable-object": { "types": "./types/stores/durable-object.d.ts", "default": "./src/stores/durable-object.js" },
+    "./cloudflare/counters": { "types": "./types/cloudflare/counters.d.ts", "default": "./src/cloudflare/counters.js" },
+    "./cloudflare": { "types": "./types/cloudflare/worker.d.ts", "default": "./src/cloudflare/worker.js" }
+  },
+  "scripts": { "test": "node --test test/*.test.js" }
+}

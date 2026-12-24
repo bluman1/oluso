@@ -1,0 +1,9 @@
+# Oluso has no package dependencies. This keeps the commit pins in .github/workflows current.
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+    commit-message:
+      prefix: CI

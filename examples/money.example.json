@@ -1,0 +1,13 @@
+{
+  "description": "Example rules with amounts in cents. Set the three amounts in your own currency's minor units (cents, pence, kobo, points) before you use this file. See docs/money.md.",
+  "dormant_floor": 20000,
+  "dormant_days": 90,
+  "fast_out_floor": 10000,
+  "fast_out_hours": 24,
+  "fast_out_share": 0.8,
+  "shared_account_wallets": 5,
+  "shared_account_days": 30,
+  "uncovered_slack": 500,
+  "uncovered_edge_minutes": 15,
+  "disabled": []
+}

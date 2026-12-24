@@ -1,0 +1,103 @@
+{
+  "version": "example-2026-12-22.1",
+  "description": "One business with a web app, an API, an SMS gateway, and a payment processor's webhooks. Start in shadow mode, replay your logs, then switch to enforce.",
+  "mode": "shadow",
+  "trusted_networks": ["198.51.100.10/32"],
+  "session_keys": ["sessionid"],
+  "address_flag_verdict": "challenge",
+  "challenge": {"difficulty": 16, "pass_ttl": 1800, "max_uses": 30},
+  "routes": [
+    {"name": "sms-callback", "hosts": ["api.example.com"], "path_prefix": "/sms/REPLACE-WITH-YOUR-CALLBACK-PATH/",
+     "kind": "machine", "action": "sms", "allow_networks": ["192.0.2.10/32", "192.0.2.11/32"]},
+    {"name": "payment-webhook", "hosts": ["api.example.com"], "path_prefix": "/webhooks/payments/", "kind": "machine",
+     "action": "payment_webhook", "allow_networks": ["192.0.2.20/32", "192.0.2.21/32"]},
+    {"name": "sign-in", "hosts": ["api.example.com"], "path_prefix": "/api/v1/auth/login/", "methods": ["POST"],
+     "action": "login"},
+    {"name": "password-reset", "hosts": ["api.example.com"], "path_prefix": "/api/v1/auth/reset/", "action": "reset"},
+    {"name": "sign-up", "hosts": ["api.example.com"], "path_prefix": "/api/v1/auth/register/", "methods": ["POST"],
+     "action": "signup"},
+    {"name": "create-webhook", "hosts": ["api.example.com"], "path_prefix": "/api/v1/integrations/", "methods": ["POST"],
+     "action": "outbound_url"},
+    {"name": "transfers", "hosts": ["api.example.com"], "path_prefix": "/api/v1/transfers/", "methods": ["POST"],
+     "action": "transfer"},
+    {"name": "orders", "hosts": ["api.example.com"], "path_prefix": "/api/v1/orders/", "action": "records"},
+    {"name": "old-admin-decoy", "path_prefix": "/admin-legacy/", "decoy": true},
+    {"name": "bundle-canary", "path_prefix": "/api/v1/internal/export-all/", "decoy": true}
+  ],
+  "actions": {
+    "default": {
+      "challenge_at": 60, "block_at": 100,
+      "limits": [
+        {"name": "not-found-surge", "by": "all", "outcome": "not_found", "max": 60, "window": 600,
+         "verdict": "challenge", "min_failure_ratio": 0.5}
+      ]
+    },
+    "login": {
+      "challenge_at": 50, "block_at": 90, "weights": {"unread_input": 90},
+      "limits": [
+        {"name": "login-ip-failures", "by": "ip", "outcome": "failure", "max": 10, "window": 900, "verdict": "challenge"},
+        {"name": "login-ip-burst", "by": "ip", "outcome": "any", "max": 30, "window": 300, "verdict": "challenge",
+         "flag_ttl": 3600, "passable": true},
+        {"name": "login-client-spread", "by": "fingerprint_ips", "outcome": "failure", "max": 10, "window": 3600,
+         "verdict": "block", "flag_ttl": 3600, "min_failure_ratio": 0.8},
+        {"name": "login-account-spread", "by": "target_ips", "outcome": "failure", "max": 5, "window": 3600,
+         "verdict": "challenge"},
+        {"name": "login-account-day", "by": "target", "outcome": "failure", "max": 20, "window": 86400,
+         "verdict": "challenge"},
+        {"name": "login-surge", "by": "all", "outcome": "failure", "max": 30, "window": 600, "verdict": "challenge",
+         "min_failure_ratio": 0.7}
+      ]
+    },
+    "reset": {
+      "challenge_at": 50, "block_at": 90, "weights": {"unread_input": 90},
+      "limits": [
+        {"name": "reset-ip", "by": "ip", "outcome": "any", "max": 5, "window": 3600, "verdict": "challenge"},
+        {"name": "reset-account", "by": "target", "outcome": "any", "max": 3, "window": 3600, "verdict": "challenge"},
+        {"name": "reset-client", "by": "fingerprint", "outcome": "any", "max": 20, "window": 3600, "verdict": "challenge"},
+        {"name": "reset-surge", "by": "all", "outcome": "any", "max": 30, "window": 3600, "verdict": "challenge",
+         "surge_factor": 5, "baseline_windows": 168}
+      ]
+    },
+    "signup": {
+      "challenge_at": 50, "block_at": 90, "weights": {"unread_input": 90},
+      "forbidden_fields": ["is_admin", "is_staff", "is_superuser", "role", "permissions"],
+      "limits": [
+        {"name": "signup-ip", "by": "ip", "outcome": "any", "max": 5, "window": 3600, "verdict": "challenge"},
+        {"name": "signup-surge", "by": "all", "outcome": "any", "max": 30, "window": 3600, "verdict": "challenge",
+         "surge_factor": 5, "baseline_windows": 168}
+      ]
+    },
+    "transfer": {
+      "limits": [
+        {"name": "transfer-race", "by": "ip", "outcome": "any", "max": 3, "window": 2, "verdict": "challenge",
+         "flag_ttl": 600},
+        {"name": "transfer-race-session", "by": "session", "outcome": "any", "max": 3, "window": 2,
+         "verdict": "block", "flag_ttl": 600}
+      ]
+    },
+    "records": {
+      "limits": [
+        {"name": "record-harvest", "by": "ip_objects", "outcome": "any", "max": 100, "window": 600,
+         "verdict": "challenge", "flag_ttl": 3600},
+        {"name": "record-probe", "by": "fingerprint_objects", "outcome": "failure", "max": 30, "window": 600,
+         "verdict": "challenge", "min_failure_ratio": 0.5}
+      ]
+    },
+    "outbound_url": {"min_trust": 3, "below_trust": "hold", "fetches_urls": true, "limits": []},
+    "sms": {"limits": []},
+    "payment_webhook": {"limits": []}
+  },
+  "global_limits": [
+    {"name": "not-found-spray", "by": "ip", "outcome": "not_found", "max": 20, "window": 600, "verdict": "challenge",
+     "flag_ttl": 3600},
+    {"name": "client-not-found-spread", "by": "fingerprint_ips", "outcome": "not_found", "max": 30, "window": 3600,
+     "verdict": "challenge", "min_failure_ratio": 0.3},
+    {"name": "ip-rate", "by": "ip", "outcome": "any", "max": 120, "window": 60, "verdict": "challenge",
+     "passable": true},
+    {"name": "many-tools", "by": "ip_fingerprints", "outcome": "not_found", "max": 4, "window": 3600,
+     "verdict": "challenge", "flag_ttl": 86400},
+    {"name": "server-error-spray", "by": "ip", "outcome": "error", "max": 10, "window": 600, "verdict": "challenge",
+     "min_failure_ratio": 0.5},
+    {"name": "session-clone", "by": "session_clients", "max": 1, "window": 3600, "verdict": "challenge"}
+  ]
+}

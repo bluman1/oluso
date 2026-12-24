@@ -1,0 +1,624 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Oluso rule pack",
+  "description": "What attacks look like, and a business's own rules. python -m oluso check has the final word.",
+  "type": "object",
+  "properties": {
+    "name": {
+      "type": "string",
+      "description": "Required in the pack you load; optional in one that others extend.",
+      "minLength": 1
+    },
+    "version": {
+      "type": "string",
+      "description": "Required like name.",
+      "minLength": 1
+    },
+    "description": {
+      "type": "string"
+    },
+    "extends": {
+      "type": "string",
+      "description": "oluso:community for the shared rules, oluso:default for the defaults alone, or a path relative to this file."
+    },
+    "oob_domains": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "scanner_paths": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "bad_user_agents": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "bad_user_agent_markers": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "automation_markers": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "tool_user_agent_prefixes": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "disposable_email_domains": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "tor_exit_ips": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "internal_hostnames": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "internal_host_suffixes": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "wildcard_dns_suffixes": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "open_redirectors": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "injection_markers": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "header_markers": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "min_browser_versions": {
+      "type": "object",
+      "additionalProperties": {
+        "type": "integer"
+      }
+    },
+    "datacenter_asns": {
+      "type": "object",
+      "propertyNames": {
+        "pattern": "^[0-9]+$"
+      },
+      "additionalProperties": {
+        "type": "string"
+      }
+    },
+    "blocked_networks": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "cidr": {
+            "type": "string"
+          },
+          "reason": {
+            "type": "string"
+          },
+          "added": {
+            "type": "string"
+          },
+          "expires": {
+            "type": "string",
+            "description": "YYYY-MM-DD, or empty.",
+            "pattern": "^(\\d{4}-\\d{2}-\\d{2})?$"
+          }
+        },
+        "required": [
+          "cidr"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "verified_crawlers": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "markers": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "minItems": 1
+          },
+          "networks": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "minItems": 1
+          },
+          "source": {
+            "type": "string"
+          },
+          "published": {
+            "type": "string"
+          },
+          "checked": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "markers",
+          "networks"
+        ],
+        "additionalProperties": false
+      },
+      "maxItems": 50
+    },
+    "rules": {
+      "type": "array",
+      "description": "Custom rules. See docs/customizing.md.",
+      "items": {
+        "$ref": "#/$defs/rule"
+      },
+      "maxItems": 500
+    },
+    "upstream": {
+      "type": "object",
+      "description": "Which shared rules were reviewed. python -m oluso update --accept writes it.",
+      "properties": {
+        "pack": {
+          "type": "string"
+        },
+        "version": {
+          "type": "string"
+        },
+        "reviewed": {
+          "type": "object",
+          "description": "By rule id.",
+          "propertyNames": {
+            "pattern": "^(?:[a-z0-9](?:[a-z0-9-]{0,38}[a-z0-9])?/)?[a-z0-9](?:[a-z0-9-]{0,62}[a-z0-9])?$"
+          },
+          "additionalProperties": {
+            "$ref": "#/$defs/reviewed"
+          }
+        }
+      },
+      "required": [
+        "reviewed"
+      ],
+      "additionalProperties": false
+    },
+    "overrides": {
+      "type": "object",
+      "description": "Changes to shared rules, by rule id.",
+      "propertyNames": {
+        "pattern": "^(?:[a-z0-9](?:[a-z0-9-]{0,38}[a-z0-9])?/)?[a-z0-9](?:[a-z0-9-]{0,62}[a-z0-9])?$"
+      },
+      "additionalProperties": {
+        "$ref": "#/$defs/override"
+      }
+    }
+  },
+  "additionalProperties": false,
+  "$defs": {
+    "rule": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "description": "Lowercase, with a namespace, such as acme/large-transfer. Keep it when the rule changes.",
+          "pattern": "^(?:[a-z0-9](?:[a-z0-9-]{0,38}[a-z0-9])?/)?[a-z0-9](?:[a-z0-9-]{0,62}[a-z0-9])?$"
+        },
+        "version": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "description": {
+          "type": "string",
+          "description": "What the rule catches. It's the reason on each decision.",
+          "minLength": 1
+        },
+        "weight": {
+          "type": "integer",
+          "description": "Points toward the action's challenge_at and block_at.",
+          "minimum": 0,
+          "maximum": 100
+        },
+        "when": {
+          "$ref": "#/$defs/condition"
+        },
+        "examples": {
+          "type": "object",
+          "properties": {
+            "stops": {
+              "type": "array",
+              "description": "Requests the rule fires on.",
+              "items": {
+                "$ref": "#/$defs/example"
+              },
+              "minItems": 1,
+              "maxItems": 50
+            },
+            "passes": {
+              "type": "array",
+              "description": "Requests it doesn't.",
+              "items": {
+                "$ref": "#/$defs/example"
+              },
+              "maxItems": 50
+            }
+          },
+          "required": [
+            "stops"
+          ],
+          "additionalProperties": false
+        },
+        "mode": {
+          "enum": [
+            "active",
+            "shadow"
+          ],
+          "description": "shadow records the rule and never changes a verdict."
+        },
+        "replaces": {
+          "type": "array",
+          "description": "Ids of rules this one supersedes.",
+          "items": {
+            "type": "string",
+            "pattern": "^(?:[a-z0-9](?:[a-z0-9-]{0,38}[a-z0-9])?/)?[a-z0-9](?:[a-z0-9-]{0,62}[a-z0-9])?$"
+          }
+        },
+        "origin": {
+          "type": "object",
+          "description": "The contributed rule this one was accepted from.",
+          "properties": {
+            "id": {
+              "type": "string",
+              "pattern": "^(?:[a-z0-9](?:[a-z0-9-]{0,38}[a-z0-9])?/)?[a-z0-9](?:[a-z0-9-]{0,62}[a-z0-9])?$"
+            },
+            "fingerprint": {
+              "type": "string",
+              "description": "The hash of a rule's conditions, from python -m oluso check --json.",
+              "pattern": "^[0-9a-f]{16}$"
+            }
+          },
+          "required": [
+            "id",
+            "fingerprint"
+          ],
+          "additionalProperties": false
+        }
+      },
+      "required": [
+        "id",
+        "version",
+        "description",
+        "weight",
+        "when",
+        "examples"
+      ],
+      "additionalProperties": false
+    },
+    "condition": {
+      "anyOf": [
+        {
+          "type": "object",
+          "properties": {
+            "all": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/condition"
+              },
+              "minItems": 1
+            }
+          },
+          "required": [
+            "all"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "any": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/condition"
+              },
+              "minItems": 1
+            }
+          },
+          "required": [
+            "any"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "not": {
+              "$ref": "#/$defs/condition"
+            }
+          },
+          "required": [
+            "not"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "$ref": "#/$defs/leaf"
+        }
+      ]
+    },
+    "leaf": {
+      "type": "object",
+      "properties": {
+        "field": {
+          "type": "string",
+          "description": "One of method, host, path, route, action, country, asn, ip, user_agent, trust, or query:<name>, header:<name>, body:<name>, key:<name>.",
+          "pattern": "^(?:method|host|path|route|action|country|asn|ip|user_agent|trust|(?:query|header|body|key):.+)$"
+        },
+        "op": {
+          "enum": [
+            "equals",
+            "in",
+            "prefix",
+            "suffix",
+            "contains",
+            "matches",
+            "longer_than",
+            "gt",
+            "gte",
+            "lt",
+            "lte",
+            "exists",
+            "missing",
+            "in_network"
+          ]
+        },
+        "value": {
+          "description": "A list for in and in_network, a number for gt, gte, lt, lte, and longer_than, nothing for exists and missing.",
+          "anyOf": [
+            {
+              "type": [
+                "string",
+                "number",
+                "boolean"
+              ]
+            },
+            {
+              "type": "array",
+              "items": {
+                "type": [
+                  "string",
+                  "number",
+                  "boolean"
+                ]
+              },
+              "minItems": 1,
+              "maxItems": 1000
+            }
+          ]
+        },
+        "ignore_case": {
+          "type": "boolean",
+          "description": "Compare text without case."
+        }
+      },
+      "required": [
+        "field",
+        "op"
+      ],
+      "additionalProperties": false
+    },
+    "example": {
+      "type": "object",
+      "description": "A request. Never put real personal data in one.",
+      "properties": {
+        "note": {
+          "type": "string"
+        },
+        "method": {
+          "type": "string"
+        },
+        "host": {
+          "type": "string"
+        },
+        "path": {
+          "type": "string",
+          "pattern": "^/"
+        },
+        "query": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "object",
+              "additionalProperties": {
+                "type": [
+                  "string",
+                  "number",
+                  "boolean"
+                ]
+              }
+            }
+          ]
+        },
+        "headers": {
+          "type": "object",
+          "additionalProperties": {
+            "type": [
+              "string",
+              "number",
+              "boolean"
+            ]
+          }
+        },
+        "body": {
+          "description": "Text, or an object sent as JSON.",
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "object"
+            }
+          ]
+        },
+        "ip": {
+          "type": "string"
+        },
+        "country": {
+          "type": "string"
+        },
+        "asn": {
+          "type": "integer"
+        },
+        "keys": {
+          "type": "object",
+          "description": "What the app names, by key.",
+          "additionalProperties": {
+            "type": [
+              "string",
+              "number",
+              "boolean"
+            ]
+          }
+        },
+        "trust": {
+          "type": "integer",
+          "description": "The account's tier; leave it out for no account.",
+          "minimum": 1,
+          "maximum": 5
+        },
+        "action": {
+          "type": "string"
+        },
+        "route": {
+          "type": "string"
+        }
+      },
+      "additionalProperties": false
+    },
+    "reviewed": {
+      "type": "object",
+      "properties": {
+        "fingerprint": {
+          "type": "string",
+          "description": "The hash of a rule's conditions, from python -m oluso check --json.",
+          "pattern": "^[0-9a-f]{16}$"
+        },
+        "weight": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 100
+        },
+        "mode": {
+          "enum": [
+            "active",
+            "shadow"
+          ]
+        },
+        "replaces": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "pattern": "^(?:[a-z0-9](?:[a-z0-9-]{0,38}[a-z0-9])?/)?[a-z0-9](?:[a-z0-9-]{0,62}[a-z0-9])?$"
+          }
+        },
+        "origin": {
+          "anyOf": [
+            {
+              "type": "null"
+            },
+            {
+              "type": "object",
+              "description": "The contributed rule this one was accepted from.",
+              "properties": {
+                "id": {
+                  "type": "string",
+                  "pattern": "^(?:[a-z0-9](?:[a-z0-9-]{0,38}[a-z0-9])?/)?[a-z0-9](?:[a-z0-9-]{0,62}[a-z0-9])?$"
+                },
+                "fingerprint": {
+                  "type": "string",
+                  "description": "The hash of a rule's conditions, from python -m oluso check --json.",
+                  "pattern": "^[0-9a-f]{16}$"
+                }
+              },
+              "required": [
+                "id",
+                "fingerprint"
+              ],
+              "additionalProperties": false
+            }
+          ]
+        }
+      },
+      "required": [
+        "fingerprint",
+        "weight",
+        "mode"
+      ],
+      "additionalProperties": false
+    },
+    "override": {
+      "type": "object",
+      "properties": {
+        "weight": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 100
+        },
+        "mode": {
+          "enum": [
+            "active",
+            "shadow"
+          ]
+        },
+        "enabled": {
+          "type": "boolean",
+          "description": "false switches the rule off."
+        },
+        "description": {
+          "type": "string",
+          "description": "Why."
+        }
+      },
+      "additionalProperties": false
+    }
+  }
+}

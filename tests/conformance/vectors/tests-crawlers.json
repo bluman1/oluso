@@ -1,0 +1,34 @@
+{"format":1,"group":"tests-crawlers",
+"shared":[
+{"version":"v","mode":"enforce","actions":{"default":{"challenge_at":60,"block_at":100}}},
+"text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
+["no_accept_language",30,"browser user agent without Accept-Language"],
+["no_fetch_metadata",25,"browser user agent without the Sec-Fetch headers it always sends"],
+{"policy":"v","rulepack":"oluso-default@2026.12.21.7","rulepack_digest":"ee543b2d25d2b5f58ff694d7e2195dd03468d87b819dc741ecbeb1a02c8e49f3"},
+{"policy":{"$":0},"store":0,"labels":{"$":4}},
+[{"$":5}],
+{"ip":"66.249.66.1","asn":15169,"scheme":"https"},
+["verified crawler googlebot"],
+{"User-Agent":"Mozilla/5.0 AppleWebKit/537.36 (KHTML, like Gecko; compatible; Googlebot/2.1; +http://www.google.com/bot.html) Chrome/131.0.6778.204 Safari/537.36","Accept":{"$":1},"Accept-Encoding":"gzip, deflate, br"}
+],
+"vectors":[
+{"name":"VerifiedCrawlerTests.test_a_list_without_ipv6_says_nothing_about_an_ipv6_claim","about":"a list without ipv6 says nothing about an ipv6 claim","engines":[{"policy":{"$":0},"rulepack":{"name":"t","version":"1","min_browser_versions":{"chrome":140},"verified_crawlers":[{"name":"examplebot","markers":["examplebot"],"networks":["157.55.39.0/24"]}]},"store":0,"labels":{"policy":"v","rulepack":"t@1","rulepack_digest":"b4f80af62298d2f2fe2fa7e6c72acd8218eb7167ce7f7a0de11a8b53d67893d8"}}],"steps":[
+{"do":"decide","engine":0,"at":1800000000,"request":{"method":"GET","host":"app.example.com","path":"/","headers":{"User-Agent":"Mozilla/5.0 AppleWebKit/537.36 (KHTML, like Gecko; compatible; examplebot/1.0) Chrome/116.0.0.0 Safari/537.36","Accept":{"$":1},"Accept-Encoding":"gzip, deflate, br"},"options":{"ip":"2001:db8::200","scheme":"https"}},"expect":{"verdict":"block","score":100,"signals":[["ua_stale_browser",20,"desktop Chrome 116, which auto-update replaced long ago"],{"$":2},{"$":3},["client_hints_missing",30,"desktop Chrome 116 over HTTPS without the Sec-CH-UA header it always sends"]],"route":"default","fingerprint":"c4b42c14fca2a52f","sent":true}}
+]},
+{"name":"VerifiedCrawlerTests.test_a_marker_counts_only_as_a_whole_word","about":"a marker counts only as a whole word","engines":{"$":6},"steps":[
+{"do":"decide","engine":0,"at":1800000000,"request":{"method":"GET","host":"app.example.com","path":"/","headers":{"User-Agent":"MyGooglebotChecker/1.0","Accept":{"$":1},"Accept-Encoding":"gzip, deflate, br"},"options":{"ip":"203.0.113.9","scheme":"https"}},"expect":{"route":"default","fingerprint":"a15809f067d5b875"}}
+]},
+{"name":"VerifiedCrawlerTests.test_a_verified_crawler_still_gets_the_attack_tool_checks","about":"a verified crawler still gets the attack tool checks","engines":{"$":6},"steps":[
+{"do":"decide","engine":0,"at":1800000000,"request":{"method":"GET","host":"app.example.com","path":"/","headers":{"User-Agent":"sqlmap/1.8 (compatible; Googlebot/2.1; +http://www.google.com/bot.html)","Accept":{"$":1},"Accept-Encoding":"gzip, deflate, br"},"options":{"$":7}},"expect":{"verdict":"challenge","score":80,"signals":[["ua_attack_tool",80,"user agent of a known attack tool or campaign"]],"route":"default","fingerprint":"383bc70632e24d4d","notes":{"$":8},"sent":true}}
+]},
+{"name":"VerifiedCrawlerTests.test_a_verified_crawler_still_gets_the_content_checks","about":"a verified crawler still gets the content checks","engines":{"$":6},"steps":[
+{"do":"decide","engine":0,"at":1800000000,"request":{"method":"GET","host":"app.example.com","path":"/search","headers":{"$":9},"options":{"ip":"66.249.66.1","asn":15169,"scheme":"https","query":"q=1%27%20OR%20%271%27%3D%271"}},"expect":{"verdict":"block","score":100,"signals":[["injection_probe",50,"contains an injection test string"],["sql_injection",100,"a parameter carries SQL injection: a boolean test, delay, UNION, or comment"]],"route":"default","fingerprint":"47d1b5502aab7565","notes":{"$":8},"sent":true},"writes":[["hit","*|probes|ip|66.249.66.1",3600]]}
+]},
+{"name":"VerifiedCrawlerTests.test_googlebot_from_a_google_network_is_allowed","about":"googlebot from a google network is allowed","engines":[{"$":5},{"policy":{"$":0},"store":1,"labels":{"$":4}}],"steps":[
+{"do":"decide","engine":0,"at":1800000000,"request":{"method":"GET","host":"app.example.com","path":"/products/42","headers":{"$":9},"options":{"$":7}},"expect":{"route":"default","fingerprint":"47d1b5502aab7565","notes":{"$":8}}},
+{"do":"decide","engine":1,"at":1800000000,"request":{"method":"GET","host":"app.example.com","path":"/products/42","headers":{"User-Agent":"Mozilla/5.0 (Linux; Android 6.0.1; Nexus 5X Build/MMB29P) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.6778.204 Mobile Safari/537.36 (compatible; Googlebot/2.1; +http://www.google.com/bot.html)","Accept":{"$":1},"Accept-Encoding":"gzip, deflate, br"},"options":{"ip":"2001:4860:4801:10::1","asn":15169,"scheme":"https"}},"expect":{"route":"default","fingerprint":"dbed92f2e02500e3","notes":{"$":8}}}
+]},
+{"name":"VerifiedCrawlerTests.test_googlebot_from_anywhere_else_keeps_every_check","about":"googlebot from anywhere else keeps every check","engines":{"$":6},"steps":[
+{"do":"decide","engine":0,"at":1800000000,"request":{"method":"GET","host":"app.example.com","path":"/products/42","headers":{"$":9},"options":{"ip":"203.0.113.9","asn":16509,"scheme":"https"}},"expect":{"verdict":"block","score":100,"signals":[["crawler_unverified",40,"says it is googlebot but comes from outside the networks googlebot's operator publishes"],["ua_stale_browser",20,"desktop Chrome 131, which auto-update replaced long ago"],{"$":2},{"$":3},["client_hints_missing",30,"desktop Chrome 131 over HTTPS without the Sec-CH-UA header it always sends"],["datacenter",20,"hosting network (Amazon), not a home or mobile one"]],"route":"default","fingerprint":"47d1b5502aab7565","sent":true}}
+]}
+]}

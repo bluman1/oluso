@@ -1,0 +1,14 @@
+{
+  // Run it with: npx wrangler dev --local
+  "name": "oluso-store-test",
+  "main": "worker.js",
+  "compatibility_date": "2026-06-01",
+  "durable_objects": { "bindings": [
+    { "name": "OLUSO_COUNTERS", "class_name": "TestCounters" },
+    { "name": "OLUSO_FAST_SWEEP", "class_name": "FastSweepCounters" }
+  ] },
+  "exports": {
+    "TestCounters": { "type": "durable-object", "storage": "sqlite" },
+    "FastSweepCounters": { "type": "durable-object", "storage": "sqlite" }
+  }
+}

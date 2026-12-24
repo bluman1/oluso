@@ -1,0 +1,31 @@
+name: Bug
+description: Something in Oluso doesn't work as its docs say.
+title: "Bug: "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        If the bug lets a request through that the policy says to stop, don't file it here. Report it privately from
+        the Security tab instead. Leave out secrets, logs, and anything that identifies a person.
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened
+      description: What you did, what you saw, and what the docs say should happen.
+    validations:
+      required: true
+  - type: textarea
+    id: reproduce
+    attributes:
+      label: How to see it
+      description: The smallest policy, settings, and request that show it.
+    validations:
+      required: true
+  - type: input
+    id: versions
+    attributes:
+      label: Versions
+      description: Oluso's version or commit, and the language, framework, or platform versions.
+    validations:
+      required: true

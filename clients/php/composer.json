@@ -1,0 +1,23 @@
+{
+    "name": "oluso/client",
+    "description": "Puts the Oluso sidecar in front of a PHP app: plain PHP, PSR-15, or Laravel",
+    "type": "library",
+    "license": "Apache-2.0",
+    "require": {
+        "php": ">=8.1",
+        "ext-curl": "*",
+        "ext-json": "*"
+    },
+    "suggest": {
+        "psr/http-factory": "For Oluso\\Psr15Middleware",
+        "psr/http-server-middleware": "For Oluso\\Psr15Middleware"
+    },
+    "autoload": {
+        "psr-4": {
+            "Oluso\\": "src/"
+        }
+    },
+    "scripts": {
+        "test": "@php tests/run.php"
+    }
+}

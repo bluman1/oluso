@@ -1,0 +1,75 @@
+{
+  "name": "acme",
+  "version": "1",
+  "description": "A business's own rules over the ones that ship with Oluso. python -m oluso init --rulepack writes a pack that also records which shared rules were reviewed.",
+  "extends": "oluso:community",
+  "overrides": {
+    "oluso/byte-range-flood": {"weight": 30, "description": "Our partners' download tool asks for many ranges."}
+  },
+  "rules": [
+    {
+      "id": "acme/large-transfer-new-device",
+      "version": 1,
+      "description": "A transfer of 5,000 or more from a device this account hasn't used before.",
+      "weight": 60,
+      "when": {"all": [
+        {"field": "action", "op": "equals", "value": "transfer"},
+        {"field": "body:amount", "op": "gte", "value": 5000},
+        {"field": "key:device_seen", "op": "equals", "value": "no"}
+      ]},
+      "examples": {
+        "stops": [
+          {"method": "POST", "path": "/transfers", "action": "transfer", "body": {"amount": 5000},
+           "keys": {"device_seen": "no"}}
+        ],
+        "passes": [
+          {"note": "a device the account has used", "method": "POST", "path": "/transfers", "action": "transfer",
+           "body": {"amount": 5000}, "keys": {"device_seen": "yes"}},
+          {"note": "a small transfer", "method": "POST", "path": "/transfers", "action": "transfer",
+           "body": {"amount": 40}, "keys": {"device_seen": "no"}}
+        ]
+      }
+    },
+    {
+      "id": "acme/signup-outside-service-area",
+      "version": 1,
+      "description": "A sign-up from a country the business doesn't serve.",
+      "weight": 50,
+      "mode": "shadow",
+      "when": {"all": [
+        {"field": "action", "op": "equals", "value": "signup"},
+        {"not": {"field": "country", "op": "in", "value": ["BR", "DE", "JP", "KE"]}}
+      ]},
+      "examples": {
+        "stops": [{"method": "POST", "path": "/signup", "action": "signup", "country": "FR"}],
+        "passes": [
+          {"method": "POST", "path": "/signup", "action": "signup", "country": "JP"},
+          {"note": "nobody knows the country", "method": "POST", "path": "/signup", "action": "signup"}
+        ]
+      }
+    },
+    {
+      "id": "acme/api-call-without-app-header",
+      "version": 1,
+      "description": "A call to the app's private API without the version header the app always sends.",
+      "weight": 40,
+      "when": {"all": [
+        {"field": "path", "op": "prefix", "value": "/api/app/"},
+        {"any": [
+          {"field": "header:X-Acme-App", "op": "missing"},
+          {"not": {"field": "header:X-Acme-App", "op": "matches", "value": "^\\d{1,3}\\.\\d{1,3}$"}}
+        ]}
+      ]},
+      "examples": {
+        "stops": [
+          {"path": "/api/app/orders"},
+          {"note": "a made-up version", "path": "/api/app/orders", "headers": {"X-Acme-App": "latest"}}
+        ],
+        "passes": [
+          {"path": "/api/app/orders", "headers": {"X-Acme-App": "4.12"}},
+          {"note": "the website", "path": "/orders"}
+        ]
+      }
+    }
+  ]
+}

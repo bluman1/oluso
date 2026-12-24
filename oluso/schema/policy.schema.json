@@ -1,0 +1,618 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Oluso policy",
+  "description": "One business's routes, actions, and limits. python -m oluso check has the final word: it also checks how fields fit together.",
+  "type": "object",
+  "properties": {
+    "version": {
+      "type": "string",
+      "description": "Any text; it's recorded with every decision.",
+      "minLength": 1
+    },
+    "mode": {
+      "enum": [
+        "shadow",
+        "enforce"
+      ],
+      "description": "shadow decides and logs; enforce also stops requests."
+    },
+    "description": {
+      "type": "string"
+    },
+    "routes": {
+      "type": "array",
+      "description": "The first route a request matches decides its action.",
+      "items": {
+        "$ref": "#/$defs/route"
+      }
+    },
+    "actions": {
+      "type": "object",
+      "description": "Settings by action name. The others start from default's.",
+      "additionalProperties": {
+        "$ref": "#/$defs/action"
+      }
+    },
+    "global_limits": {
+      "type": "array",
+      "description": "Limits on every human route.",
+      "items": {
+        "$ref": "#/$defs/limit"
+      }
+    },
+    "failure_statuses": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/status"
+      }
+    },
+    "not_found_statuses": {
+      "type": "array",
+      "items": {
+        "type": "integer"
+      }
+    },
+    "decoy_flag_ttl": {
+      "type": "integer",
+      "description": "Seconds a decoy hit flags its sender.",
+      "minimum": 0
+    },
+    "probe_flag_ttl": {
+      "type": "integer",
+      "description": "Seconds a caught probe flags its sender.",
+      "minimum": 0
+    },
+    "probe_limit": {
+      "type": "integer",
+      "description": "Stopped probes before the sender is flagged; 0 turns it off.",
+      "minimum": 0
+    },
+    "probe_window": {
+      "type": "integer",
+      "description": "Seconds.",
+      "minimum": 1
+    },
+    "trusted_networks": {
+      "type": "array",
+      "description": "Networks that skip every check.",
+      "items": {
+        "type": "string"
+      }
+    },
+    "session_keys": {
+      "type": "array",
+      "description": "Cookies or headers that carry a session.",
+      "items": {
+        "type": "string",
+        "minLength": 1
+      }
+    },
+    "hosts": {
+      "type": "array",
+      "description": "Host names this policy covers; *.example.com covers subdomains.",
+      "items": {
+        "type": "string",
+        "minLength": 1
+      }
+    },
+    "address_flag_verdict": {
+      "enum": [
+        "challenge",
+        "hold",
+        "block"
+      ]
+    },
+    "challenge": {
+      "$ref": "#/$defs/challenge"
+    },
+    "outcomes": {
+      "type": "object",
+      "description": "Outcomes the app reports, and what each also counts as.",
+      "propertyNames": {
+        "pattern": "^[a-z][a-z0-9_]{0,31}$"
+      },
+      "additionalProperties": {
+        "enum": [
+          "failure",
+          "success",
+          "not_found"
+        ]
+      }
+    },
+    "keys": {
+      "type": "object",
+      "description": "Things the app names, such as a card or a device.",
+      "propertyNames": {
+        "pattern": "^[a-z][a-z0-9_]{0,31}$"
+      },
+      "additionalProperties": {
+        "$ref": "#/$defs/key"
+      }
+    },
+    "caught_elsewhere": {
+      "$ref": "#/$defs/caught_elsewhere"
+    },
+    "known_paths": {
+      "type": "array",
+      "description": "The paths each site has. A request on a human route for any other gets unknown_path.",
+      "items": {
+        "$ref": "#/$defs/known_paths"
+      }
+    },
+    "network_prefixes": {
+      "$ref": "#/$defs/network_prefixes"
+    }
+  },
+  "required": [
+    "version"
+  ],
+  "additionalProperties": false,
+  "$defs": {
+    "status": {
+      "type": "integer",
+      "minimum": 100,
+      "maximum": 599
+    },
+    "route": {
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string",
+          "minLength": 1
+        },
+        "description": {
+          "type": "string"
+        },
+        "hosts": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "path_prefix": {
+          "type": "string",
+          "description": "Compared in canonical form; {name} stands for one segment."
+        },
+        "methods": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "action": {
+          "type": "string",
+          "description": "default when left out."
+        },
+        "kind": {
+          "enum": [
+            "human",
+            "machine"
+          ]
+        },
+        "allow_asns": {
+          "type": "array",
+          "items": {
+            "type": "integer"
+          }
+        },
+        "allow_networks": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "decoy": {
+          "type": "boolean",
+          "description": "No real user visits this path."
+        },
+        "mode": {
+          "enum": [
+            "shadow",
+            "enforce"
+          ],
+          "description": "Overrides the policy's mode on this route."
+        }
+      },
+      "required": [
+        "name"
+      ],
+      "additionalProperties": false
+    },
+    "action": {
+      "type": "object",
+      "properties": {
+        "description": {
+          "type": "string"
+        },
+        "challenge_at": {
+          "type": "integer",
+          "description": "Score that challenges.",
+          "minimum": 0
+        },
+        "block_at": {
+          "type": "integer",
+          "description": "Score that blocks.",
+          "minimum": 0
+        },
+        "limits": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/limit"
+          }
+        },
+        "min_trust": {
+          "type": "integer",
+          "description": "Trust tier the account needs.",
+          "minimum": 0,
+          "maximum": 5
+        },
+        "below_trust": {
+          "enum": [
+            "challenge",
+            "hold",
+            "block"
+          ]
+        },
+        "weights": {
+          "type": "object",
+          "description": "Weight by signal name or custom rule id.",
+          "propertyNames": {
+            "minLength": 1
+          },
+          "additionalProperties": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 100
+          }
+        },
+        "disabled": {
+          "type": "array",
+          "description": "Signals and custom rules switched off here, by name or id.",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "forbidden_fields": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "failure_statuses": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/status"
+          }
+        },
+        "fetches_urls": {
+          "type": "boolean",
+          "description": "The server fetches URLs this action is sent."
+        },
+        "key_values": {
+          "type": "object",
+          "description": "The only values a key may take.",
+          "additionalProperties": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1
+            },
+            "minItems": 1
+          }
+        }
+      },
+      "additionalProperties": false
+    },
+    "limit": {
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "pattern": "^[^|]+$"
+        },
+        "description": {
+          "type": "string"
+        },
+        "by": {
+          "type": "string",
+          "description": "ip, ip_network, fingerprint, target, session, all, a compound name, or a key the policy declares."
+        },
+        "distinct": {
+          "type": "string",
+          "description": "Count distinct values of this instead of requests."
+        },
+        "outcome": {
+          "type": "string",
+          "description": "any, failure, not_found, error, or a declared outcome."
+        },
+        "max": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "window": {
+          "type": "integer",
+          "description": "Seconds.",
+          "minimum": 1
+        },
+        "verdict": {
+          "enum": [
+            "challenge",
+            "hold",
+            "block"
+          ]
+        },
+        "flag_ttl": {
+          "type": "integer",
+          "description": "Seconds.",
+          "minimum": 0
+        },
+        "min_failure_ratio": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1
+        },
+        "surge_factor": {
+          "type": "number",
+          "minimum": 0
+        },
+        "baseline_windows": {
+          "type": "integer",
+          "minimum": 2
+        },
+        "passable": {
+          "type": "boolean",
+          "description": "A solved challenge lifts it."
+        },
+        "confirmed_by": {
+          "type": "string",
+          "description": "A declared outcome that confirms an attempt."
+        },
+        "min_unconfirmed_ratio": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1
+        },
+        "min_distinct": {
+          "type": "integer",
+          "description": "max counts requests, and they must also come with this many values of distinct.",
+          "minimum": 2
+        },
+        "spare": {
+          "$ref": "#/$defs/spare"
+        }
+      },
+      "required": [
+        "name",
+        "by",
+        "max",
+        "window"
+      ],
+      "additionalProperties": false
+    },
+    "key": {
+      "type": "object",
+      "properties": {
+        "description": {
+          "type": "string"
+        },
+        "prefix_of": {
+          "type": "string"
+        },
+        "digits": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 15
+        },
+        "normalize": {
+          "enum": [
+            "text",
+            "digits"
+          ]
+        }
+      },
+      "additionalProperties": false
+    },
+    "challenge": {
+      "type": "object",
+      "properties": {
+        "difficulty": {
+          "type": "integer",
+          "minimum": 8,
+          "maximum": 28
+        },
+        "token_ttl": {
+          "type": "integer",
+          "minimum": 30,
+          "maximum": 3600
+        },
+        "pass_ttl": {
+          "type": "integer",
+          "minimum": 60,
+          "maximum": 604800
+        },
+        "max_uses": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 10000
+        },
+        "provider": {
+          "$ref": "#/$defs/provider"
+        }
+      },
+      "additionalProperties": false
+    },
+    "provider": {
+      "type": "object",
+      "description": "An outside service that judges the visitor in place of the puzzle. Its secret goes in the OLUSO_<NAME>_SECRET environment variable, never here.",
+      "required": [
+        "name",
+        "site_key",
+        "hosts"
+      ],
+      "properties": {
+        "name": {
+          "type": "string",
+          "description": "turnstile, hcaptcha, recaptcha_v2, recaptcha_v3, or a provider of your own.",
+          "pattern": "^[a-z][a-z0-9_]{0,31}$"
+        },
+        "site_key": {
+          "type": "string",
+          "description": "The public key the provider gave you.",
+          "pattern": "^[A-Za-z0-9._-]{1,200}$"
+        },
+        "hosts": {
+          "type": "array",
+          "description": "Hosts whose pages show the widget.",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          },
+          "minItems": 1
+        },
+        "size": {
+          "enum": [
+            "normal",
+            "flexible",
+            "compact",
+            "invisible"
+          ]
+        },
+        "min_score": {
+          "type": "number",
+          "description": "The lowest reCAPTCHA v3 score that earns a pass.",
+          "minimum": 0,
+          "maximum": 1
+        },
+        "send_ip": {
+          "type": "boolean",
+          "description": "Tell the provider the visitor's address."
+        },
+        "timeout": {
+          "type": "integer",
+          "description": "Seconds to wait for the provider.",
+          "minimum": 1,
+          "maximum": 10
+        },
+        "allow_puzzle": {
+          "type": "boolean",
+          "description": "Hand API clients the puzzle too. The whole site is then only as strong as the puzzle."
+        },
+        "test_keys": {
+          "type": "boolean",
+          "description": "Accept the provider's published test secret, which lets anyone through. For tests only."
+        },
+        "max_checks_per_client_minute": {
+          "type": "integer",
+          "description": "Answers from one client that Oluso asks the provider about in a minute. A client is a network and a browser.",
+          "minimum": 1,
+          "maximum": 10000
+        },
+        "max_checks_per_minute": {
+          "type": "integer",
+          "description": "Answers from one network that Oluso asks the provider about in a minute, whatever clients it claims to be.",
+          "minimum": 1,
+          "maximum": 10000
+        },
+        "max_concurrent_checks": {
+          "type": "integer",
+          "description": "Calls to the provider at once, in one process.",
+          "minimum": 1,
+          "maximum": 64
+        }
+      },
+      "additionalProperties": false
+    },
+    "spare": {
+      "type": "object",
+      "description": "Clients a limit by all leaves alone.",
+      "properties": {
+        "within": {
+          "type": "integer",
+          "description": "Seconds since the address's last success on the site.",
+          "minimum": 1
+        },
+        "outcome": {
+          "type": "string",
+          "description": "success (any 2xx or 3xx), or a declared outcome that counts as one."
+        },
+        "min_trust": {
+          "type": "integer",
+          "description": "Trust tier that spares an account on any address.",
+          "minimum": 1,
+          "maximum": 5
+        }
+      },
+      "additionalProperties": false
+    },
+    "caught_elsewhere": {
+      "type": "object",
+      "description": "What an address caught on one site gets on the others that share the store.",
+      "properties": {
+        "verdict": {
+          "enum": [
+            "challenge",
+            "hold",
+            "block"
+          ]
+        },
+        "ttl": {
+          "type": "integer",
+          "description": "Seconds, up to 7 days.",
+          "minimum": 1,
+          "maximum": 604800
+        }
+      },
+      "additionalProperties": false
+    },
+    "known_paths": {
+      "type": "object",
+      "properties": {
+        "description": {
+          "type": "string"
+        },
+        "hosts": {
+          "type": "array",
+          "description": "Every site when left out.",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "paths": {
+          "type": "array",
+          "description": "Whole paths. {name} stands for one segment, and /* at the end covers everything under it.",
+          "items": {
+            "type": "string",
+            "pattern": "^/"
+          },
+          "minItems": 1
+        }
+      },
+      "required": [
+        "paths"
+      ],
+      "additionalProperties": false
+    },
+    "network_prefixes": {
+      "type": "object",
+      "description": "The size of the network block that ip_network counts.",
+      "properties": {
+        "ipv4": {
+          "type": "integer",
+          "minimum": 8,
+          "maximum": 32
+        },
+        "ipv6": {
+          "type": "integer",
+          "minimum": 16,
+          "maximum": 64
+        }
+      },
+      "additionalProperties": false
+    }
+  }
+}

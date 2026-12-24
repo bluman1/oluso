@@ -1,0 +1,14 @@
+{
+  "name": "oluso-browser",
+  "version": "0.1.0",
+  "description": "A fetch that answers Oluso's proof-of-work challenges",
+  "license": "Apache-2.0",
+  "author": "Michael Ogundare",
+  "repository": { "type": "git", "url": "git+https://github.com/bluman1/oluso.git", "directory": "clients/browser" },
+  "homepage": "https://github.com/bluman1/oluso/tree/main/clients/browser#readme",
+  "bugs": "https://github.com/bluman1/oluso/issues",
+  "type": "module",
+  "files": ["oluso.js", "oluso.d.ts", "oluso.classic.js", "README.md"],
+  "exports": { ".": { "types": "./oluso.d.ts", "default": "./oluso.js" }, "./classic": "./oluso.classic.js" },
+  "scripts": { "build": "node build.mjs", "test": "node --test test/*.test.js" }
+}

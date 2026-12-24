@@ -1,0 +1,22 @@
+http:
+  routers:
+    oluso:
+      rule: "Path(`/.oluso/challenge`)"
+      service: oluso
+      priority: 100
+    app:
+      rule: "PathPrefix(`/`)"
+      service: app
+      middlewares: [oluso-check]
+      priority: 1
+  middlewares:
+    oluso-check:
+      forwardAuth:
+        address: "http://172.30.99.22:9180/auth"
+  services:
+    oluso:
+      loadBalancer:
+        servers: [{url: "http://172.30.99.22:9180"}]
+    app:
+      loadBalancer:
+        servers: [{url: "http://172.30.99.30:8000"}]

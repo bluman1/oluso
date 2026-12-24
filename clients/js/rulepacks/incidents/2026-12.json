@@ -1,0 +1,42 @@
+{
+  "name": "oluso-incident-2026-12",
+  "version": "2026.12.22.2",
+  "description": "Signatures from a December 2026 attack on five production services, on top of the default pack: the campaign user agents and the attacker networks. Use it to replay that incident, or as a model for contributing an incident pack.",
+  "extends": "oluso:default",
+  "bad_user_agents": [
+    "Mozilla/5.0",
+    "Mozilla/5.0 Chrome/120",
+    "Mozilla/5.0 (Windows NT 10.0; Win64; x64)"
+  ],
+  "bad_user_agent_markers": [
+    "applewebkit/537.36 chrome/120.0 safari/537.36",
+    "mozlila/",
+    "bissa-nemesiis"
+  ],
+  "blocked_networks": [
+    {
+      "cidr": "2400:8d60::/32",
+      "reason": "Evoxt VPS range the attacker used on Dec 13",
+      "added": "2026-12-14",
+      "expires": "2027-06-14"
+    },
+    {
+      "cidr": "20.235.56.94/32",
+      "reason": "attacker address, Dec 12 incident",
+      "added": "2026-12-12",
+      "expires": "2027-06-12"
+    },
+    {
+      "cidr": "43.213.23.202/32",
+      "reason": "attacker address, Dec 15",
+      "added": "2026-12-15",
+      "expires": "2027-06-15"
+    },
+    {
+      "cidr": "47.129.123.236/32",
+      "reason": "attacker address, Dec 15",
+      "added": "2026-12-15",
+      "expires": "2027-06-15"
+    }
+  ]
+}

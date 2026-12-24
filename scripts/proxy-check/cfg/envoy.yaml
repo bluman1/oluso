@@ -1,0 +1,69 @@
+static_resources:
+  listeners:
+  - name: app
+    address:
+      socket_address: {address: 0.0.0.0, port_value: 8080}
+    filter_chains:
+    - filters:
+      - name: envoy.filters.network.http_connection_manager
+        typed_config:
+          "@type": type.googleapis.com/envoy.extensions.filters.network.http_connection_manager.v3.HttpConnectionManager
+          stat_prefix: app
+          use_remote_address: true
+          http_filters:
+          - name: envoy.filters.http.ext_authz
+            typed_config:
+              "@type": type.googleapis.com/envoy.extensions.filters.http.ext_authz.v3.ExtAuthz
+              http_service:
+                server_uri:
+                  uri: http://172.30.99.23:9180
+                  cluster: oluso
+                  timeout: 1s
+                path_prefix: /.oluso/envoy
+              allowed_headers:
+                patterns:
+                - safe_regex: {regex: ".*"}
+              disallowed_headers:
+                patterns:
+                - {exact: connection, ignore_case: true}
+                - {exact: transfer-encoding, ignore_case: true}
+                - {exact: upgrade, ignore_case: true}
+              with_request_body:
+                max_request_bytes: 1048576
+                allow_partial_message: true
+          - name: envoy.filters.http.router
+            typed_config:
+              "@type": type.googleapis.com/envoy.extensions.filters.http.router.v3.Router
+          route_config:
+            name: app
+            virtual_hosts:
+            - name: app
+              domains: ["*"]
+              routes:
+              - match: {path: /.oluso/challenge}
+                route: {cluster: oluso}
+                typed_per_filter_config:
+                  envoy.filters.http.ext_authz:
+                    "@type": type.googleapis.com/envoy.extensions.filters.http.ext_authz.v3.ExtAuthzPerRoute
+                    disabled: true
+              - match: {prefix: /}
+                route: {cluster: app}
+  clusters:
+  - name: oluso
+    type: STATIC
+    load_assignment:
+      cluster_name: oluso
+      endpoints:
+      - lb_endpoints:
+        - endpoint:
+            address:
+              socket_address: {address: 172.30.99.23, port_value: 9180}
+  - name: app
+    type: STATIC
+    load_assignment:
+      cluster_name: app
+      endpoints:
+      - lb_endpoints:
+        - endpoint:
+            address:
+              socket_address: {address: 172.30.99.30, port_value: 8000}

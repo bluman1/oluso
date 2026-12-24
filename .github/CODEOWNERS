@@ -1,0 +1,3 @@
+# Every change needs the maintainer's review before it can merge. A change to the engine, a rule pack, or the
+# conformance vectors reaches every site that upgrades, so nothing merges on its own.
+* @bluman1

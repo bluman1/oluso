@@ -1,0 +1,38 @@
+[build-system]
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "oluso"
+version = "0.1.0"
+description = "Bot and abuse protection from plain rules, counters, and per-business policies"
+readme = "README.md"
+requires-python = ">=3.10"
+license = "Apache-2.0"
+license-files = ["LICENSE"]
+authors = [{ name = "Michael Ogundare" }]
+dependencies = []
+classifiers = [
+    "Programming Language :: Python :: 3",
+    "Framework :: Django",
+    "Topic :: Internet :: WWW/HTTP :: WSGI :: Middleware",
+    "Topic :: Security",
+]
+
+[project.urls]
+Homepage = "https://github.com/bluman1/oluso"
+Issues = "https://github.com/bluman1/oluso/issues"
+
+[project.optional-dependencies]
+django = ["Django>=4.2"]
+redis = ["redis>=5"]
+
+[project.scripts]
+oluso-replay = "oluso.replay:main"
+oluso-money = "oluso.money:main"
+
+[tool.setuptools]
+packages = ["oluso", "oluso.contrib"]
+
+[tool.setuptools.package-data]
+oluso = ["rulepacks/*.json", "rulepacks/incidents/*.json", "schema/*.json"]
