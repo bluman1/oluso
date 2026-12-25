@@ -139,9 +139,10 @@ export function strip(text) {
   return (end < text.length ? text.slice(0, end) : text).replace(SPACE_START, "");
 }
 
-export function stripEnd(text, char) {
+/** text.rstrip(chars) */
+export function stripEnd(text, chars) {
   let end = text.length;
-  while (end > 0 && text[end - 1] === char) end--;
+  while (end > 0 && chars.includes(text[end - 1])) end--;
   return text.slice(0, end);
 }
 

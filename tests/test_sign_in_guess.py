@@ -59,6 +59,12 @@ def app_form(*lines, name='"{}"', length=False):
     return sent(body + "--b1--\r\n", "multipart/form-data; boundary=b1", APP)
 
 
+# What a sender can add to the end of a path. $ in a regular expression also matches before a final newline, so a
+# Django route or WordPress's REST API answers /login%0a as it answers /login.
+TRAILING = ("%0a", "%0A", "%0d%0a", "%09", "%20", "%00", "%0b", "%1f", "%7f", "%250a", "\n", " ", "%20%0a%09", "%0a/",
+            "/%0a", "/%0a/%20//", "%0a;x", ";x%0a", "%2f%0a", "%0a%2f")
+
+
 class Clock:
     def __init__(self):
         self.now = 1_800_000_000.0
@@ -418,6 +424,18 @@ class TemplateGuessTests(unittest.TestCase):
                 with self.subTest(path=path, status=status):
                     self.assertEqual(verdicts, ["allow"] * 5 + ["challenge"] * 35)
 
+    def test_a_character_at_the_end_of_the_path_does_not_dodge_the_limits(self):
+        for name, path in (("basic", "/api/login"), ("wordpress", "/wp-json/example/v1/login")):
+            eng, clock = engine(dict(template(name), mode="enforce"))
+            decisions = []
+            for n in range(40):
+                end = ("", *TRAILING)[n % (len(TRAILING) + 1)]
+                decisions.append(visit(eng, path + end, 302, **sent(PASSWORD)))
+                clock.now += 1
+            with self.subTest(name=name):
+                self.assertEqual({d.action for d in decisions}, {"login"})
+                self.assertEqual([d.verdict for d in decisions], ["allow"] * 5 + ["challenge"] * 35)
+
     def test_what_the_guesses_still_miss(self):
         # docs/templates.md says to name these. The path gives nothing away, or the sign-in is in the query.
         pol = load_policy(template("basic"))
@@ -699,6 +717,34 @@ class EndingTests(unittest.TestCase):
         for path in ("/a/session/1", "/sessions/1"):
             self.assertFalse(self.finds("/session/*", path), path)
 
+    def test_whitespace_and_control_characters_at_the_end_do_not_count(self):
+        for ending, path in (("login", "/api/login"), ("/api/login", "/api/login"), ("api/login", "/api/v1/login"),
+                             ("login", "/a/login.php"), ("login.php", "/a/login.php"), ("login/*", "/a/login"),
+                             ("login/*", "/a/login/1"), ("/a/login/*", "/a/login")):
+            for end in TRAILING:
+                with self.subTest(ending=ending, path=path + end):
+                    self.assertTrue(self.finds(ending, path + end))
+        for path in ("/api/%0alogin", "/api/log%0ain", "/api/login%0ax", "/api/login%0a/x", "/api/x%0a", "/%0a", "/%00",
+                     "/api/login%21", "/api/login/.%0a"):
+            with self.subTest(path=path):
+                self.assertFalse(self.finds("login", path))
+        self.assertTrue(self.finds("login", "/api/login.%0a"))  # the newline can be a format, as xyz is in /login.xyz
+
+    def test_a_character_at_the_end_does_not_pick_a_stricter_default(self):
+        # Of two readings that reach different routes the stricter wins, so both have to reach the ending.
+        pol = with_routes(GUESS, actions={"login": {"challenge_at": 50}, "default": {"challenge_at": 20}})
+        for end in ("",) + TRAILING:
+            with self.subTest(end=end):
+                self.assertEqual(route_of(pol, "/api/login" + end), "guess")
+
+    def test_a_character_at_the_end_leaves_the_other_routes_as_they_were(self):
+        pol = with_routes(GUESS, {"name": "order", "path_prefix": "/orders/{id}"},
+                          {"name": "shop", "path_prefix": "/shop"})
+        for path, name in (("/orders/%20", "order"), ("/orders/5%0a", "order"), ("/shop%0a", "shop"),
+                           ("/shop/login%0a", "shop"), ("/other%0a", "default")):
+            with self.subTest(path=path):
+                self.assertEqual(route_of(pol, path), name)
+
     def test_a_scanner_path_after_the_ending_still_counts(self):
         pol = with_routes({"name": "x", "path_ends": ["login/*"], "action": "login"})
         eng = Engine(pol, rulepack())
@@ -714,7 +760,8 @@ class EndingTests(unittest.TestCase):
     def test_a_long_path_is_read_quickly(self):
         import time
         started = time.perf_counter()
-        for path in ("/v1" * 20_000, "/a.php" * 20_000, "/login" * 20_000, "." * 100_000):
+        for path in ("/v1" * 20_000, "/a.php" * 20_000, "/login" * 20_000, "." * 100_000,
+                     "/" + " " * 100_000 + "x", "/login" + "\n" * 100_000):
             self.finds("nothing", path)
         self.assertLess(time.perf_counter() - started, 5)
 

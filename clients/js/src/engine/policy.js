@@ -142,12 +142,19 @@ const VERSION_FOLDER = /\/v[0-9]{1,3}(?:\.[0-9]{1,3})?(?=\/)/g;
 const EXTENSION = /(\/[^/.]+)\.[^/.]+$/;
 // A script's file name, which can have more path after it.
 const SCRIPT = /\.(?:php[0-9]?|phtml|aspx?|ashx|jspx?|jsf|cfm|cgi|pl|py|do|action|html?|json)(?=\/|$)/;
+// What can follow the last segment without making it another path: whitespace, any other control character, and the
+// slash. $ in a regular expression also matches before a final newline, so Django and WordPress's REST API take
+// /login%0a for /login.
+const AFTER_PATH = String.fromCharCode(...Array(0x21).keys()) + "\x7f/";
 
-/** The ways to write a path that an ending in path_ends is compared with: as it is, without version folders, and each
- * without the file extension. A server runs a script whatever follows its name, so /login.php/x is /login.php too. */
+/** The ways to write a path that an ending in path_ends is compared with: as it is, without the characters of
+ * AFTER_PATH at its end, each without version folders, and each of those without the file extension. A server runs a
+ * script whatever follows its name, so /login.php/x is /login.php too.
+ *
+ * Only an ending needs the second. Every other route matches the start of a path, whatever follows. */
 function pagesOf(path) {
-  const out = [];
-  for (const whole of new Set([path, path.replace(VERSION_FOLDER, "")])) {
+  const out = [], spellings = [path, stripEnd(path, AFTER_PATH)];
+  for (const whole of new Set([...spellings, ...spellings.map((spelling) => spelling.replace(VERSION_FOLDER, ""))])) {
     out.push(whole, whole.replace(EXTENSION, "$1"));
     const script = SCRIPT.exec(whole);
     if (script) out.push(whole.slice(0, script.index + script[0].length), whole.slice(0, script.index));

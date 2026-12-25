@@ -184,14 +184,21 @@ _VERSION_FOLDER = re.compile(r"/v[0-9]{1,3}(?:\.[0-9]{1,3})?(?=/)")
 _EXTENSION = re.compile(r"(/[^/.]+)\.[^/.]+\Z")
 # A script's file name, which can have more path after it.
 _SCRIPT = re.compile(r"\.(?:php[0-9]?|phtml|aspx?|ashx|jspx?|jsf|cfm|cgi|pl|py|do|action|html?|json)(?=/|\Z)")
+# What can follow the last segment without making it another path: whitespace, any other control character, and the
+# slash. $ in a regular expression also matches before a final newline, so Django and WordPress's REST API take
+# /login%0a for /login.
+_AFTER_PATH = "".join(map(chr, range(0x21))) + "\x7f/"
 
 
 def _pages(path: str) -> List[str]:
-    """The ways to write a path that an ending in path_ends is compared with: as it is, without version folders, and
-    each without the file extension. A server runs a script whatever follows its name, so /login.php/x is /login.php
-    too."""
+    """The ways to write a path that an ending in path_ends is compared with: as it is, without the characters of
+    _AFTER_PATH at its end, each without version folders, and each of those without the file extension. A server runs a
+    script whatever follows its name, so /login.php/x is /login.php too.
+
+    Only an ending needs the second. Every other route matches the start of a path, whatever follows."""
     out: List[str] = []
-    for whole in dict.fromkeys((path, _VERSION_FOLDER.sub("", path))):
+    spellings = (path, path.rstrip(_AFTER_PATH))
+    for whole in dict.fromkeys((*spellings, *(_VERSION_FOLDER.sub("", spelling) for spelling in spellings))):
         out += [whole, _EXTENSION.sub(r"\1", whole)]
         script = _SCRIPT.search(whole)
         if script:

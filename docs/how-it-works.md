@@ -244,6 +244,9 @@ A route can go by how a path ends instead, for a path nobody has named yet. `pat
 - Case doesn't count, and an extension can be left out: `login` finds `/shop/Login.php` and `/login.aspx`. Any
   extension will do, because some frameworks take whatever follows the dot as a format and serve `/login` for
   `/login.xyz`. A server runs a script whatever follows its name, so `login` finds `/login.php/x` too.
+- Whitespace and control characters at the end of the path don't count: `login` finds `/login%0a` and `/login%20`. Many
+  routers match with a pattern that ends in `$`, which also matches before a final newline, so they serve `/login` for
+  `/login%0a`.
 - A folder that only names a version can be left out: `api/token` finds `/api/v1/token`.
 - A route with a `path_prefix` as well needs a path that fits both.
 - With `fields`, the query or body has to carry one of the fields it lists, at any depth. Names compare as they do for

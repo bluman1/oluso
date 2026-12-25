@@ -461,6 +461,28 @@ def routes() -> List[Scene]:
     ends.decide("/blog/wp-login.php", ip="")
     ends.decide("/shop/login.php", headers=chrome_headers(**{"X-HTTP-Method-Override": "post"}), ip="")
 
+    # The default action is the stricter one here, so a path that reached it in either reading would show.
+    after = Scene("path_ends_trailing", "Whitespace and control characters after an ending, which change no route",
+                  policy(routes=[
+                      {"name": "login", "path_ends": ["login"], "methods": ["POST"], "action": "login"},
+                      {"name": "whole", "path_ends": ["/api/enter"], "methods": ["POST"], "action": "login"},
+                      {"name": "rest", "path_prefix": "/wp-json/", "action": "rest"},
+                      {"name": "rest-login", "path_prefix": "/wp-json/", "path_ends": ["login", "token/*"],
+                       "methods": ["POST"], "action": "login"},
+                      {"name": "order", "path_prefix": "/orders/{id}", "action": "order"}],
+                         actions={"default": {"challenge_at": 20}, "rest": {}, "order": {},
+                                  "login": {"challenge_at": 50, "block_at": 90, "limits": [
+                                      limit("login-ip", "ip", 12, 600, verdict="challenge")]}}))
+    for path in ("/login", "/login%0a", "/login%0d%0a", "/login%09", "/login%20", "/login%00", "/login%1f", "/login%7f",
+                 "/login%250a", "/login/%0a", "/login%0a/", "/login%0a;v=1", "/login%2f%0a", "/a/login.php%0a",
+                 "/login.%0a", "/login%21", "/login%c2%a0", "/log%0ain", "/%0alogin", "/login%0ax", "/login%0a/x",
+                 "/api/enter", "/api/enter%0a", "/api/v1/enter%0d%0a", "/a/api/enter%0a", "/orders/%20",
+                 "/orders/5%0a", "/%0a"):
+        after.decide(path, "POST")
+    # What the WordPress plugin sends for a REST call that rest_route names, with the parameter's own newline.
+    for route in ("/example/v1/login", "/example/v1/login%0a", "/example/v1/token%0a", "/example/v1/posts%0a"):
+        after.decide(f"/wp-json{route}", "POST", query=f"rest_route={route}")
+
     order = Scene("path_ends_order", "A guess with a prefix or fields, and an encoded slash that reaches two routes",
                   policy(routes=[
                       {"name": "api", "path_prefix": "/api/", "kind": "machine", "action": "api"},
@@ -754,8 +776,8 @@ def routes() -> List[Scene]:
             f"Mozilla/5.0 (Linux; Android 16; Model {'ABCDEFGHIJKLMN'[number]}) AppleWebKit/537.36 (KHTML, like Gecko) "
             "Chrome/159.0.0.0 Mobile Safari/537.36", '"Android"', **{
                 "Sec-Ch-Ua-Mobile": "?1", "Cookie": "wordpress_logged_in_0a1b=eve%7C1%7Ct%7Ch"}))
-    return [kinds, variants, hosts, ends, order, cookies, rest, guess, api, modes, trusted, weights, paths, by_host,
-            trust, wordpress]
+    return [kinds, variants, hosts, ends, after, order, cookies, rest, guess, api, modes, trusted, weights, paths,
+            by_host, trust, wordpress]
 
 
 # Rules
