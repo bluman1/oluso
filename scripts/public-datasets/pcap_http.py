@@ -20,6 +20,7 @@ import socket
 import struct
 import sys
 import time
+import urllib.parse
 import urllib.request
 import zipfile
 import zlib
@@ -107,10 +108,29 @@ def zip_member(url, name):
         yield tail
 
 
-def url_chunks(req):
+class CookieStaysHome(urllib.request.HTTPRedirectHandler):
+    """Follows a redirect with the cookie only when it leads to the same scheme, host, and port. urllib copies a
+    request's ordinary headers to wherever a redirect points, so the cookie goes in as an unredirected one."""
+
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        new = super().redirect_request(req, fp, code, msg, headers, newurl)
+        cookie = req.unredirected_hdrs.get("Cookie")
+        if new is not None and cookie and origin(new) == origin(req):
+            new.add_unredirected_header("Cookie", cookie)
+        return new
+
+
+def origin(req):
+    return urllib.parse.urlsplit(req.full_url)[:2]
+
+
+def url_chunks(url, cookie=None):
     """A URL's bytes in order, with their MD5 in the stats, so a stream can be checked against a published sum."""
+    req = urllib.request.Request(url)
+    if cookie:
+        req.add_unredirected_header("Cookie", cookie)
     digest = hashlib.md5()
-    with urllib.request.urlopen(req, timeout=300) as resp:
+    with urllib.request.build_opener(CookieStaysHome).open(req, timeout=300) as resp:
         while True:
             chunk = resp.read(1 << 20)
             if not chunk:
@@ -620,8 +640,7 @@ def main():
     if args.zip:
         chunks = zip_member(args.zip, args.member)
     elif args.url:
-        headers = {"Cookie": os.environ[args.cookie_env]} if args.cookie_env else {}
-        chunks = url_chunks(urllib.request.Request(args.url, headers=headers))
+        chunks = url_chunks(args.url, os.environ[args.cookie_env] if args.cookie_env else None)
     else:
         chunks = file_chunks(args.file)
     started = time.time()
