@@ -596,12 +596,18 @@ class Engine:
         empty = Engine(self.policy, self.rulepack, MemoryStore(), clock=self.clock, target_salt=self.target_salt)
         decision = empty.decide(req, action=action, target=target, account=account, keys=keys,
                                 not_actions=not_actions)
-        if decision.verdict != "block" or decision.limits:
+        if decision.verdict != "block" or (decision.limits and not self._blocks_alone(decision)):
             return None
         decision.notes.append(ALONE_NOTE)
         if self.sink is not None:
             self.sink(decision.event(req))
         return decision
+
+    def _blocks_alone(self, decision: Decision) -> bool:
+        """Whether what the request carries, or the account's trust, blocks it whatever its limits say."""
+        config = self.policy.action(decision.action)
+        trust_blocks = config.below_trust == "block" and decision.trust is not None and decision.trust < config.min_trust
+        return any(s.hard for s in decision.signals) or decision.score >= config.block_at or trust_blocks
 
     def _decide_on(self, req: Request, route: Route, action: Optional[str], target: Optional[str],
                    account: Optional[Account], keys: Optional[Mapping[str, str]], site: str, now: float) -> Decision:

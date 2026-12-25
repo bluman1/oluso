@@ -331,6 +331,13 @@ test("while the store is down, a request that earns a block on what it carries i
   assert.equal(store.calls, calls);
 });
 
+test("while the store is down, a block on content stands when a limit trips too", async () => {
+  // With probe_limit 1, the attack's first try also trips the probe limit.
+  const runtime = runtimeWith({ POLICY: { ...POLICY, probe_limit: 1 } }, { store: new BrokenStore() });
+  const { decision, response } = await runtime.check(get(ATTACK), { ip });
+  assert.deepEqual([decision.verdict, decision.limits, response.status], ["block", ["probe-limit"], 403]);
+});
+
 test("with FAIL_OPEN off, a failure is the caller's to handle, and one bad request never rests Oluso", async () => {
   const closed = runtimeWith({ FAIL_OPEN: false }, { store: new BrokenStore() });
   await assert.rejects(closed.check(get("/"), { ip }), { name: "StoreUnavailable" });

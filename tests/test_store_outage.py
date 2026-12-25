@@ -322,6 +322,12 @@ class DecideAloneTests(unittest.TestCase):
         engine = Engine(load_policy(dict(POLICY, trusted_networks=["203.0.113.0/24"])), rulepack(), store=self.broken)
         self.assertIsNone(engine.decide_alone(req("/.env", headers={"User-Agent": "sqlmap/1.8"}, ip="203.0.113.66")))
 
+    def test_a_block_on_content_stands_when_a_limit_trips_too(self):
+        # With probe_limit 1, the scanner's first try also trips the probe limit.
+        engine = Engine(load_policy(dict(POLICY, probe_limit=1)), rulepack(), store=self.broken)
+        decision = engine.decide_alone(req("/.env", headers={"User-Agent": "sqlmap/1.8"}, ip="203.0.113.66"))
+        self.assertEqual((decision.verdict, decision.limits), ("block", ["probe-limit"]))
+
 
 if __name__ == "__main__":
     unittest.main()

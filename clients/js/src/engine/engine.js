@@ -501,10 +501,18 @@ export class Engine {
     const empty = new Engine(this.policy, this.rulepack, { store: new MemoryStore(), clock: this.clock,
       target_salt: this.target_salt, random: this.random });
     const decision = await empty.decide(req, { action, target, account, keys });
-    if (decision.verdict !== "block" || decision.limits.length) return null;
+    if (decision.verdict !== "block" || (decision.limits.length && !this.#blocksAlone(decision))) return null;
     decision.notes.push(ALONE_NOTE);
     if (this.sink) await this.sink(decision.event(req));
     return decision;
+  }
+
+  /** Whether what the request carries, or the account's trust, blocks it whatever its limits say. */
+  #blocksAlone(decision) {
+    const config = this.policy.action(decision.action);
+    const trustBlocks = config.below_trust === "block" && decision.trust !== null && decision.trust !== undefined
+      && decision.trust < config.min_trust;
+    return decision.signals.some((s) => s.hard) || decision.score >= config.block_at || trustBlocks;
   }
 
   async #decideOn(req, route, { action, target, account, keys }, site, now) {
