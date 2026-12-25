@@ -1,0 +1,7 @@
+{
+  "name": "oluso-bench",
+  "main": "worker.mjs",
+  "compatibility_date": "2026-06-01",
+  "durable_objects": { "bindings": [{ "name": "OLUSO_COUNTERS", "class_name": "OlusoCounters" }] },
+  "exports": { "OlusoCounters": { "type": "durable-object", "storage": "sqlite" } }
+}

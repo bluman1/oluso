@@ -1,0 +1,116 @@
+{
+ "scan": {
+  "found": {
+   "frameworks": [],
+   "hosting": [],
+   "payments": [],
+   "messaging": [],
+   "sessions": []
+  },
+  "session_keys": [
+   "sessionid"
+  ],
+  "routes": [],
+  "unresolved": [],
+  "other": [],
+  "truncated": false
+ },
+ "policy": {
+  "version": "discovered-1",
+  "description": "Written by oluso-shield init from the routes it found in the app. Starts in shadow mode. Check each route's path, and report the outcomes this policy names (the X-Oluso-Outcome header or your adapter's outcome attribute). Then replay your logs with python -m oluso.replay and enforce one route at a time.",
+  "mode": "shadow",
+  "session_keys": [
+   "sessionid"
+  ],
+  "address_flag_verdict": "challenge",
+  "routes": [
+   {
+    "name": "decoy",
+    "path_prefix": "/admin-backup/",
+    "decoy": true,
+    "description": "A path no real user visits. Link it from nowhere; anyone who asks for it is scanning."
+   }
+  ],
+  "actions": {
+   "default": {
+    "description": "Every route no other action covers.",
+    "challenge_at": 60,
+    "block_at": 100,
+    "limits": [
+     {
+      "name": "not-found-surge",
+      "by": "all",
+      "max": 60,
+      "window": 600,
+      "outcome": "not_found",
+      "verdict": "challenge",
+      "min_failure_ratio": 0.5,
+      "description": "The whole site answering not found far more than usual."
+     }
+    ]
+   }
+  },
+  "global_limits": [
+   {
+    "name": "not-found-spray",
+    "by": "ip",
+    "max": 20,
+    "window": 600,
+    "outcome": "not_found",
+    "verdict": "challenge",
+    "flag_ttl": 3600,
+    "description": "One address asking for many pages that don't exist: a scanner."
+   },
+   {
+    "name": "client-not-found-spread",
+    "by": "fingerprint_ips",
+    "max": 30,
+    "window": 3600,
+    "outcome": "not_found",
+    "verdict": "challenge",
+    "min_failure_ratio": 0.3,
+    "description": "One client setup missing pages from many addresses, nearly every time: a scanner on rotating proxies."
+   },
+   {
+    "name": "ip-rate",
+    "by": "ip",
+    "max": 120,
+    "window": 60,
+    "verdict": "challenge",
+    "passable": true,
+    "assets_as_one": 5,
+    "description": "Requests per minute from one address, with five images, scripts, or other page assets counting as one. Passable, because a carrier or office address carries many people."
+   },
+   {
+    "name": "many-tools",
+    "by": "ip",
+    "max": 4,
+    "window": 3600,
+    "distinct": "fingerprint",
+    "outcome": "not_found",
+    "verdict": "challenge",
+    "flag_ttl": 86400,
+    "description": "Several different clients missing pages from one address: one machine running several tools."
+   },
+   {
+    "name": "server-error-spray",
+    "by": "ip",
+    "max": 10,
+    "window": 600,
+    "outcome": "error",
+    "verdict": "challenge",
+    "min_failure_ratio": 0.5,
+    "description": "One address causing server errors over and over: someone probing for a weak spot."
+   },
+   {
+    "name": "session-clone",
+    "by": "session_clients",
+    "max": 1,
+    "window": 3600,
+    "verdict": "challenge",
+    "description": "A signed-in session used by two different programs, such as a cookie copied from a browser into a script."
+   }
+  ]
+ },
+ "report": "Found      nothing\nRoutes     0 to limit, 0 others\nSessions   sessionid, none found\nWrote      oluso-policy.json, in shadow mode\nNext       Wire it in: https://github.com/bluman1/oluso#4-wire-it-in\n           Add routes: https://github.com/bluman1/oluso/blob/main/docs/templates.md\n           Sessions: set session_keys to your session cookie\n"
+}

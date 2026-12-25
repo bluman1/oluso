@@ -1,6 +1,6 @@
 {
-  "name": "oluso",
-  "version": "0.1.0",
+  "name": "oluso-shield",
+  "version": "0.0.1",
   "description": "Oluso's decision engine in JavaScript, and a client for its sidecar",
   "license": "Apache-2.0",
   "author": "Michael Ogundare",
@@ -10,7 +10,8 @@
   "type": "module",
   "engines": { "node": ">=22" },
   "sideEffects": false,
-  "files": ["src", "types", "docs", "rulepacks", "README.md"],
+  "bin": { "oluso-shield": "./bin/oluso-shield.js" },
+  "files": ["bin", "src", "types", "docs", "rulepacks", "README.md", "LICENSE", "NOTICE"],
   "exports": {
     ".": { "types": "./types/client.d.ts", "default": "./src/client.js" },
     "./express": { "types": "./types/express.d.ts", "default": "./src/express.js" },

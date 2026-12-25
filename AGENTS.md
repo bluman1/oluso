@@ -10,6 +10,7 @@ change anything. [Customizing](docs/customizing.md) is the reference.
 | A route, a threshold, a rate limit, a trust floor, or a weight on one action | The business's policy file (`policy.json`) |
 | A condition on what one request carries | `rules` in the business's rule pack (`rulepack.json`) |
 | A change to a rule that ships with Oluso | `overrides` in the business's rule pack |
+| An entry of a shipped list to leave out, such as a scanner the business hired | `remove` in the business's rule pack, or `trusted_networks` in the policy when its addresses are known |
 | Cloudflare Turnstile, hCaptcha, or reCAPTCHA in place of the puzzle | `challenge.provider` in the policy, and the secret in an environment variable. See [Challenge providers](docs/adapters.md#challenge-providers) |
 | Another challenge service | A `Provider` class in the app, listed in `CHALLENGE_PROVIDERS` |
 | Anything that needs the business's database, such as whether a device is new | The app. Pass the answer to Oluso as a key, an outcome, or the account |
@@ -55,4 +56,6 @@ If you change Oluso itself, also follow these:
 - Keep the request path on the Python standard library, with no network calls and no model. The one
   call out is to a challenge provider the policy names, when a client posts its widget's token, and never in a decision.
 - Write a failing test first. Run `python -m unittest discover -s tests -t .` before each commit.
+- Before you open a pull request, run `python3 -I scripts/guard/check.py --base main --head HEAD`, and say in the pull
+  request why each finding is right. Don't ask for the `guard-accepted` label in place of a reason.
 - Keep the schema files in step with the loaders. `tests/test_schema.py` checks them.

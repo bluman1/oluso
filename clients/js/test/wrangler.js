@@ -14,13 +14,15 @@ const wrangler = process.env.WRANGLER ?? "wrangler";
 /** A reason to skip, or false when wrangler is there. */
 export const noWrangler = spawnSync(wrangler, ["--version"], { env }).status !== 0 && "wrangler isn't installed";
 
-/** Starts the Worker in folder. Resolves once it answers, with its url, what wrangler printed so far, and stop. */
-export async function startWorker(folder) {
+/** Starts the Worker in folder. Resolves once it answers, with its url, what wrangler printed so far, and stop. configs
+ * names the config files of several Workers to run together, the one that takes requests first. */
+export async function startWorker(folder, configs = []) {
   const dir = await mkdtemp(join(tmpdir(), "oluso-worker-"));
   const [port, inspector] = [await freePort(), await freePort()];
   const url = `http://127.0.0.1:${port}`;
   const child = spawn(wrangler, ["dev", "--local", "--ip", "127.0.0.1", "--port", String(port), "--inspector-port",
-    String(inspector), "--persist-to", dir, "--show-interactive-dev-session=false"],
+    String(inspector), "--persist-to", dir, "--show-interactive-dev-session=false",
+    ...configs.flatMap((config) => ["--config", config])],
     { cwd: folder, env, stdio: ["ignore", "pipe", "pipe"], detached: true });
   let output = "";
   for (const stream of [child.stdout, child.stderr]) stream.on("data", (chunk) => { output += chunk; });

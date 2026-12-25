@@ -24,7 +24,8 @@ For a page without modules, copy `oluso.classic.js`, which sets `Oluso`:
 <script>Oluso.install();</script>
 ```
 
-With a bundler, install the directory with `npm install ./oluso/clients/browser` and import from `oluso-browser`.
+With a bundler, run `npm install ./oluso/clients/browser` in the folder that holds the cloned repository, and import from
+`oluso-shield-browser`.
 
 ## Use it
 
@@ -32,7 +33,7 @@ With a bundler, install the directory with `npm install ./oluso/clients/browser`
 To cover some calls only, make a separate `fetch`:
 
 ```js
-import { createFetch } from "oluso-browser";
+import { createFetch } from "oluso-shield-browser";
 
 const api = createFetch();
 const response = await api("/api/orders", { method: "POST", body: JSON.stringify(order) });

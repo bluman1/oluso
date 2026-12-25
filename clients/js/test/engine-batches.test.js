@@ -31,6 +31,21 @@ test("an allowed request takes one call, however many limits count it", async ()
   assert.ok(store.batches[0].length > 4);
 });
 
+test("page assets that count at a discount take no extra call, and one write", async () => {
+  const { store, engine } = engineOn({ global_limits: [
+    { name: "rate", by: "ip", max: 2, window: 60, assets_as_one: 3 }] });
+  const verdicts = [];
+  for (const path of ["/", "/a.png", "/a.png", "/a.png", "/a.png", "/"]) {
+    const [made, decision] = await calls(store, () => engine.decide(browserRequest({ path })));
+    verdicts.push(decision.verdict);
+    const ops = store.batches[0].filter(([, key]) => key.includes("|rate|")).map(([op, key]) => [op, key.slice(-7)]);
+    assert.equal(made, 1);
+    assert.deepEqual(ops, path === "/" ? [["hit", ".0.2.10"], ["count", "|assets"]]
+      : [["count", ".0.2.10"], ["hit", "|assets"]]);
+  }
+  assert.deepEqual(verdicts, ["allow", "allow", "allow", "allow", "challenge", "challenge"]);
+});
+
 test("a stopped request takes one call, or two when it leaves a flag", async () => {
   const { store, engine } = engineOn({ probe_limit: 2 }), attack = browserRequest({ query: "id=1 UNION SELECT 1,2--" });
   for (const expected of [1, 2]) {
@@ -60,6 +75,20 @@ test("recording takes one call, or none when nothing counts the answer", async (
     { name: "failed", by: "ip", outcome: "failure", max: 5, window: 60 }] } } });
   const req = browserRequest({ method: "POST", path: "/login" }), decision = await engine.decide(req);
   assert.equal((await calls(store, () => engine.recordOutcome(req, decision, 401)))[0], 1);
+  assert.equal((await calls(store, () => engine.recordOutcome(req, decision, 200)))[0], 0);
+});
+
+test("counting a guessed script takes one call, or two when it leaves a flag", async () => {
+  const { store, engine } = engineOn({ address_flag_verdict: "challenge", probe_limit: 2 }), made = [];
+  for (const name of ["a", "b", "c"]) {
+    const req = browserRequest({ path: `/cgi-bin/${name}/x.css` }), decision = await engine.decide(req);
+    assert.equal(decision.verdict, "allow");
+    made.push((await calls(store, () => engine.recordOutcome(req, decision, 404)))[0]);
+  }
+  assert.deepEqual(made, [1, 1, 2]);
+  assert.equal((await engine.decide(browserRequest())).verdict, "block");
+  // A script that answers is never written down.
+  const req = browserRequest({ path: "/cgi-bin/order.pl", ip: "192.0.2.11" }), decision = await engine.decide(req);
   assert.equal((await calls(store, () => engine.recordOutcome(req, decision, 200)))[0], 0);
 });
 
@@ -111,6 +140,48 @@ test("a pass opens no more requests than it has uses, even when they arrive toge
   const decisions = await Promise.all(Array.from({ length: 10 }, () => engine.decide(carrying)));
   const allowed = decisions.filter((d) => d.verdict === "allow").length;
   assert.ok(allowed >= 1 && allowed <= 3, `${allowed} got through`);
+});
+
+test("five page assets use a pass once, and assets and pages that arrive together share its uses", async () => {
+  const fields = { challenge: { difficulty: 8, max_uses: 4 }, global_limits: [
+    { name: "many", by: "ip", max: 1, window: 60, verdict: "challenge", passable: true }] };
+  const opened = async (paths, together) => {
+    const engine = new Engine(policy(fields), rulepack, { store: together ? new SlowStore() : new MemoryStore(),
+      clock: () => NOW, challenge_secret: SECRET });
+    const req = browserRequest();
+    for (let i = 0; i < 2; i++) await engine.decide(req);
+    const puzzle = await engine.issueChallenge(req);
+    const pass = await engine.submitChallenge(req, puzzle.token, { answer: solve(puzzle.token, puzzle.difficulty) });
+    const ask = (path) => engine.decide(browserRequest({ path, headers: { Cookie: `oluso_pass=${pass}` } }));
+    const decisions = [];
+    if (together) decisions.push(...await Promise.all(paths.map(ask)));
+    else for (const path of paths) decisions.push(await ask(path));
+    return decisions.map((d) => (d.verdict === "allow" ? 1 : 0)).join("");
+  };
+  const assets = Array.from({ length: 21 }, (_, i) => `/${i}.png`);
+  assert.equal(await opened(["/", ...assets]), "1" + "1".repeat(15) + "0".repeat(6));
+  assert.equal(await opened(assets), "1".repeat(20) + "0");
+  assert.equal(await opened(["/a.css", "/", "/", "/", "/"]), "11110");
+  assert.equal(await opened(["/login.php/x.png", "/a;/x.png", "/", "/", "/a.css"]), "11110"); // these count in full
+  const mixed = await opened([...assets, "/", "/", "/"], true);
+  const pages = [...mixed.slice(21)].filter((c) => c === "1").length;
+  const rest = [...mixed.slice(0, 21)].filter((c) => c === "1").length;
+  assert.ok(pages + rest >= 1 && pages + Math.ceil(rest / 5) <= 4, mixed);
+});
+
+test("strikes that an engine from before the rest was kept wrote still count", async () => {
+  const ip = "192.0.2.10", key = `*|strikes|${ip}`;
+  for (const [record, length] of [["allow|strikes 2", 57600], ["allow|since 1 outlasted 0 strikes 1", 14400],
+    ["allow|strikes x", 3600]]) {
+    const store = new MemoryStore();
+    await store.run([["flag", key, 86400, record]], NOW);
+    const engine = new Engine(policy(), rulepack, { store, clock: () => NOW });
+    for (let i = 0; i < 3; i++) await engine.decide(browserRequest({ path: "/items", query: "id=1%27+OR+1=1--" }));
+    const [[last], [after]] = [await store.run([["reason", `flag|*|ip|${ip}`]], NOW + length - 1),
+      await store.run([["reason", `flag|*|ip|${ip}`]], NOW + length)];
+    assert.ok(last?.startsWith("block|probe-limit"), record);
+    assert.equal(after ?? null, null, record);
+  }
 });
 
 test("one puzzle earns one pass, even when its answer is sent many times at once", async () => {

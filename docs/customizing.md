@@ -29,6 +29,7 @@ Then set `RULEPACK` in your [adapter](adapters.md) to the file, or pass its path
 | Act on what one request carries | A rule |
 | Change or switch off a signal or a rule on one action | `weights` or `disabled` in the policy |
 | Change or switch off a shared rule everywhere | `overrides` in the rule pack |
+| Leave out an entry of a shared list, such as a scanner you hired | [`remove`](#leave-out-an-entry) in the rule pack |
 | Use something only your database knows | Your app, which tells Oluso |
 
 A rule can't query your database. Your app does that, and passes the answer in one of three ways:
@@ -299,6 +300,27 @@ shared rule's id.
 
 An override changes a rule's `weight` or `mode`, or switches it off, and stays in place when Oluso is upgraded. It can't
 make a rule active before you review it. To change a rule on one action only, use the policy's `weights` and `disabled`.
+
+### Leave out an entry
+
+A pack adds to the lists of the pack it extends. To leave out an entry instead, name the list and the entry in
+`remove`:
+
+```json
+"remove": {
+  "scanner_user_agent_markers": ["tls tester from https://testssl.sh"],
+  "scanner_paths": ["/wp-admin"]
+}
+```
+
+It works on every list of text, such as `scanner_user_agent_markers`, `tool_headers`, and `oob_domains`. Write the entry
+as the pack lists it. Case and outer spaces don't matter, except in `bad_user_agents`, where case does. An entry that no
+pack lists is a warning from `python -m oluso check`, so an upgrade that drops one can't stop your pack from loading.
+Rules have `overrides` instead.
+
+An entry you leave out counts nowhere on your site. To change a signal on one action only, use the policy's `weights`
+and `disabled`. To let in a scanner you hired, see
+[Allow a scanner you hired](how-it-works.md#allow-a-scanner-you-hired).
 
 ## Share a rule
 

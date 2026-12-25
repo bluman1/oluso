@@ -11,8 +11,13 @@ define('OLUSO_BASE_URL', getenv('OLUSO_TEST_SIDECAR'));
 define('OLUSO_API_TOKEN', 'test-token');
 define('OLUSO_TIMEOUT_MS', getenv('OLUSO_TEST_TIMEOUT') === 'text' ? 'soon' : 500);
 $path = parse_url($_SERVER['REQUEST_URI'], PHP_URL_PATH);
+// WordPress sets this before it loads plugins: the script PHP runs, which is index.php for a page or a REST call.
+$pagenow = preg_match('~([^/]+\.php)(/.*)?$~i', $path, $found) === 1 ? strtolower($found[1]) : 'index.php';
 if ($path === '/wp-cron.php') {
     define('DOING_CRON', true);
+}
+if ($path === '/wp-admin/admin-ajax.php') {
+    define('DOING_AJAX', true);
 }
 register_shutdown_function(static function (): void {
     do_action('shutdown');
@@ -38,7 +43,9 @@ $processed = static function (WC_Order $order): void {
 };
 switch ($path) {
     case '/wp-login.php':
-        do_action('wp_login_failed', $_POST['log'], null);
+        if (isset($_POST['log'])) {
+            do_action('wp_login_failed', $_POST['log'], null);
+        }
         echo 'wrong password';
         break;
     case '/declined':
@@ -60,6 +67,13 @@ switch ($path) {
         $order = new WC_Order('pending');
         do_action('woocommerce_store_api_checkout_order_processed', $order);
         $order->update_status('failed');
+        break;
+    case '/declined-in-a-batch': // two payments in one request, and the last one works
+        $order = new WC_Order('pending');
+        do_action('woocommerce_store_api_checkout_order_processed', $order);
+        $order->update_status('failed');
+        do_action('woocommerce_store_api_checkout_order_processed', $order);
+        $order->update_status('processing');
         break;
     case '/redirected': // a retry the gateway sends to its own page; the order keeps its old status until then
         $order = new WC_Order('failed');
@@ -91,6 +105,9 @@ switch ($path) {
         do_action('wp_login_failed', 'ada', null);
         break;
     default:
+        if (isset($_GET['fail'])) { // a theme or plugin that signs people in at a path of its own
+            do_action('wp_login_failed', 'ada', null);
+        }
         $exchange = oluso_exchange();
         echo 'page ' . ($exchange === null ? 'unchecked' : $exchange->decision->verdict);
 }

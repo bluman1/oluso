@@ -1,8 +1,8 @@
 // Oluso in a Cloudflare Worker, with the engine in the Worker itself:
 //
-//     import { withOluso } from "oluso/cloudflare";
+//     import { withOluso } from "oluso-shield/cloudflare";
 //     import policy from "./oluso-policy.json";
-//     export { OlusoCounters } from "oluso/cloudflare/counters";
+//     export { OlusoCounters } from "oluso-shield/cloudflare/counters";
 //
 //     export default withOluso({ fetch: (request, env) => env.ASSETS.fetch(request) },
 //                              { settings: { POLICY: policy } });

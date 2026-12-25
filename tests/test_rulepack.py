@@ -3,7 +3,7 @@ import os
 import tempfile
 import unittest
 
-from oluso.rulepack import DEFAULT_PACK, RulepackError, load_rulepack
+from oluso.rulepack import _LIST_FIELDS, DEFAULT_PACK, RulepackError, load_rulepack
 from tests.helpers import DEFAULT_RULEPACK, INCIDENT_RULEPACK
 
 
@@ -63,6 +63,80 @@ class RulepackTests(unittest.TestCase):
         import oluso
         self.assertTrue(os.path.abspath(DEFAULT_PACK).startswith(os.path.dirname(os.path.abspath(oluso.__file__))))
         self.assertEqual(load_rulepack().digest, load_rulepack(DEFAULT_RULEPACK).digest)
+
+    def mine(self, **fields):
+        return {"name": "mine", "version": "1", "extends": "oluso:default", **fields}
+
+    def test_a_pack_leaves_out_entries_of_the_pack_it_extends(self):
+        default = load_rulepack()
+        pack = load_rulepack(self.mine(remove={"scanner_user_agent_markers": [" CensysInspect "],
+                                               "bad_user_agent_markers": ["openvas"], "bad_user_agents": ["ZmEu"],
+                                               "tool_headers": ["Trace-Test: Nikto"], "oob_domains": ["interact.sh"]}))
+        self.assertEqual(set(default.scanner_user_agent_markers) - set(pack.scanner_user_agent_markers),
+                         {"censysinspect"})
+        self.assertEqual(set(default.bad_user_agent_markers) - set(pack.bad_user_agent_markers), {"openvas"})
+        self.assertEqual(default.bad_user_agents - pack.bad_user_agents, {"ZmEu"})
+        self.assertEqual(set(default.tool_headers) - set(pack.tool_headers), {("trace-test", "nikto")})
+        self.assertTrue(default.oob_pattern.search("a.interact.sh"))
+        self.assertFalse(pack.oob_pattern.search("a.interact.sh"))
+        self.assertEqual(pack.injection_markers, default.injection_markers)
+        self.assertEqual([w for w in pack.warnings() if w.startswith("remove")], [])
+
+    def test_removing_what_no_pack_lists_is_a_warning(self):
+        # An upgrade of Oluso can drop or rename an entry, and that can't stop a business's pack from loading.
+        pack = load_rulepack(self.mine(remove={"scanner_paths": ["/nothing-lists-this", "/.env"],
+                                               "bad_user_agents": ["zmeu"]}))
+        self.assertNotIn("/.env", pack.scanner_paths)
+        self.assertIn("ZmEu", pack.bad_user_agents)
+        self.assertEqual([w for w in pack.warnings() if w.startswith("remove")], [
+            "remove: no pack this one extends lists '/nothing-lists-this' in scanner_paths, so nothing was removed",
+            "remove: no pack this one extends lists 'zmeu' in bad_user_agents, so nothing was removed"])
+
+    def test_a_removed_entry_can_be_added_back(self):
+        # remove looks only at the packs this one extends, so its own entries stay.
+        pack = load_rulepack(self.mine(remove={"scanner_paths": ["/.env"]}, scanner_paths=["/.env", "/ours"]))
+        self.assertEqual(pack.scanner_paths[-2:], ("/.env", "/ours"))
+        with tempfile.TemporaryDirectory() as folder:
+            with open(os.path.join(folder, "group.json"), "w") as fh:
+                json.dump(self.mine(remove={"scanner_paths": ["/.env"]}), fh)
+            with open(os.path.join(folder, "shop.json"), "w") as fh:
+                json.dump({"name": "shop", "version": "1", "extends": "group.json"}, fh)
+            self.assertNotIn("/.env", load_rulepack(os.path.join(folder, "shop.json")).scanner_paths)
+
+    def test_the_digest_covers_what_a_pack_removes(self):
+        plain = load_rulepack(self.mine())
+        self.assertNotEqual(load_rulepack(self.mine(remove={"scanner_paths": ["/.env"]})).digest, plain.digest)
+        self.assertEqual(load_rulepack(self.mine(remove={"scanner_paths": ["/not-listed"]})).digest, plain.digest)
+
+    def test_a_remove_of_the_wrong_shape_is_refused(self):
+        shape = "remove must map a list, such as scanner_paths, to the entries to leave out"
+        none = "remove leaves entries out of the pack this one extends, and this one extends none"
+        for pack, message in (
+                (self.mine(remove=["/.env"]), shape), (self.mine(remove=None), shape),
+                (self.mine(remove={"scanner_path": ["/.env"]}), "remove: unknown list: scanner_path"),
+                (self.mine(remove={"rules": ["oluso/debugger-session"]}), "remove: unknown list: rules"),
+                (self.mine(remove={"scanner_paths": "/.env"}), "remove: scanner_paths must be a list of strings"),
+                (self.mine(remove={"scanner_paths": [1]}), "remove: scanner_paths must be a list of strings"),
+                ({"name": "x", "version": "1", "remove": {}}, none),
+                ({"name": "x", "version": "1", "tool_headers": ["Two Words"]},
+                 "tool_headers: 'two words' isn't a header name, or a name, a colon, and a value")):
+            with self.subTest(pack=pack), self.assertRaises(RulepackError) as raised:
+                load_rulepack(pack)
+            self.assertEqual(str(raised.exception), message)
+
+    def test_a_tool_header_is_a_name_and_perhaps_a_value(self):
+        pack = load_rulepack({"name": "x", "version": "1",
+                              "tool_headers": ["X-Example-Scan", " Trace-Test:  Example ", "a:"]})
+        self.assertEqual(pack.tool_headers, (("x-example-scan", ""), ("trace-test", "example"), ("a", "")))
+        for bad in ("two words", ": value", "trace test: x", "name : x"):
+            with self.subTest(bad=bad), self.assertRaisesRegex(RulepackError, "tool_headers"):
+                load_rulepack({"name": "x", "version": "1", "tool_headers": [bad]})
+
+    def test_the_default_packs_lists_repeat_nothing(self):
+        for key in _LIST_FIELDS:
+            entries = self.data.get(key, [])
+            self.assertEqual(len(entries), len(set(entries)), key)
+        self.assertEqual(set(self.data["bad_user_agent_markers"]) & set(self.data["scanner_user_agent_markers"]), set())
 
     def test_an_incident_pack_adds_to_the_pack_it_extends(self):
         base = load_rulepack(DEFAULT_RULEPACK)

@@ -1,0 +1,8 @@
+{
+  "name": "oluso-ci-next",
+  "description": "A Next.js app guarded the way clients/js/README.md shows, and a check that drives it",
+  "private": true,
+  "type": "module",
+  "scripts": { "build": "next build", "check": "node check.js" },
+  "dependencies": { "next": "^16", "oluso-shield": "file:../../clients/js", "react": "^19", "react-dom": "^19" }
+}

@@ -39,6 +39,44 @@ function do_action(string $hook, mixed ...$values): void
     }
 }
 
+function rest_get_url_prefix(): string
+{
+    return 'wp-json';
+}
+
+function home_url(): string
+{
+    if (getenv('OLUSO_TEST_HOME') === 'broken') {
+        throw new RuntimeException('from a filter on the address');
+    }
+    return (string) (getenv('OLUSO_TEST_HOME') ?: 'http://localhost');
+}
+
+/** Where WordPress's own files are, which can be a folder below the home page. */
+function site_url(): string
+{
+    return (string) (getenv('OLUSO_TEST_CORE') ?: home_url());
+}
+
+/** The user the signed-in cookie is for: 1 writes posts, 2 is a customer, and any other value is made up. */
+function wp_validate_auth_cookie(string $cookie = '', string $scheme = ''): int|false
+{
+    if (($_COOKIE['wordpress_logged_in_0a1b'] ?? '') === 'broken') {
+        throw new RuntimeException('from a plugin that signs people in its own way');
+    }
+    $id = $scheme === 'logged_in' ? (int) ($_COOKIE['wordpress_logged_in_0a1b'] ?? 0) : 0;
+    return in_array($id, [1, 2], true) ? $id : false;
+}
+
+function user_can(int $user, string $capability): bool
+{
+    return $user === 1 && $capability === 'edit_posts';
+}
+
+final class WooCommerce
+{
+}
+
 final class Test_Token
 {
     public function get_fingerprint(): string

@@ -1,14 +1,15 @@
 # Platforms
 
-Every adapter in this package runs the engine inside your app. Give it `runtime`, a `Runtime` from `oluso/engine`,
-where you would give a sidecar's `url`. Nothing else runs beside the app, so Oluso goes wherever the app goes.
+Every adapter in this package runs the engine inside your app. Give it `runtime`, a `Runtime` from
+`oluso-shield/engine`, where you would give a sidecar's `url`. Nothing else runs beside the app, so Oluso goes wherever
+the app goes.
 
 | Where the app runs | Adapter | The client's address | Store |
 |---|---|---|---|
-| Cloudflare Workers | [`withOluso` from `oluso/cloudflare`](#cloudflare-workers) | `CF-Connecting-IP`, read for you | Durable Objects, wired for you |
-| Vercel, or any Next.js host | [`olusoProxy`, `olusoRoute` from `oluso/next`](#vercel-and-nextjs) | `forwardedFor(1)` | Redis over REST |
-| Netlify | [`guard` from `oluso/fetch`](#netlify) | `context.ip` | Redis over REST |
-| Deno, Bun, Hono, and other fetch handlers | [`guard` from `oluso/fetch`](#fetch-handlers) | what the server gives | Redis over REST or TCP |
+| Cloudflare Workers | [`withOluso` from `oluso-shield/cloudflare`](#cloudflare-workers) | `CF-Connecting-IP`, read for you | Durable Objects, wired for you |
+| Vercel, or any Next.js host | [`olusoProxy`, `olusoRoute` from `oluso-shield/next`](#vercel-and-nextjs) | `forwardedFor(1)` | Redis over REST |
+| Netlify | [`guard` from `oluso-shield/fetch`](#netlify) | `context.ip` | Redis over REST |
+| Deno, Bun, Hono, and other fetch handlers | [`guard` from `oluso-shield/fetch`](#fetch-handlers) | what the server gives | Redis over REST or TCP |
 | Node.js servers: Heroku, Render, Fly.io, Railway, Azure App Service, Google Cloud Run, AWS EC2 and ECS | [Express, Fastify, `node:http`](#nodejs-servers) | the socket, or your proxy's header | Redis over TCP |
 
 Each instance of the app has to share one store, or each counts on its own. [Stores](stores.md) covers them.
@@ -20,8 +21,8 @@ policy and rule pack, so it belongs outside the request handler.
 
 ```js
 // oluso.js
-import { Runtime } from "oluso/engine";
-import { RedisRestStore } from "oluso/stores/redis-rest";
+import { Runtime } from "oluso-shield/engine";
+import { RedisRestStore } from "oluso-shield/stores/redis-rest";
 import policy from "./oluso-policy.json" with { type: "json" };
 
 export const runtime = new Runtime(
@@ -41,10 +42,10 @@ variables and secrets, and keeps the counters in a Durable Object that every loc
 
 ```js
 // src/worker.js
-import { withOluso } from "oluso/cloudflare";
+import { withOluso } from "oluso-shield/cloudflare";
 import policy from "./oluso-policy.json";
 
-export { OlusoCounters } from "oluso/cloudflare/counters";
+export { OlusoCounters } from "oluso-shield/cloudflare/counters";
 
 export default withOluso({
   async fetch(request, env, ctx) {
@@ -98,7 +99,7 @@ With Hono, wrap its `fetch`: `export default withOluso({ fetch: (request, env, c
 ```js
 // proxy.js
 import { NextResponse } from "next/server";
-import { forwardedFor, olusoProxy } from "oluso/next";
+import { forwardedFor, olusoProxy } from "oluso-shield/next";
 import { runtime } from "./oluso.js";
 
 const oluso = olusoProxy({ runtime, clientIp: forwardedFor(1) });
@@ -115,7 +116,7 @@ export const config = { matcher: ["/.oluso/challenge", "/((?!_next/static|_next/
 ```js
 // app/api/login/route.js
 import { after } from "next/server";
-import { forwardedFor, olusoRoute } from "oluso/next";
+import { forwardedFor, olusoRoute } from "oluso-shield/next";
 import { runtime } from "../../../oluso.js";
 
 const guard = olusoRoute({ runtime, clientIp: forwardedFor(1), after });
@@ -149,9 +150,9 @@ runtime:
 
 ```js
 // netlify/edge-functions/oluso.js
-import { Runtime } from "oluso/engine";
-import { guard } from "oluso/fetch";
-import { RedisRestStore } from "oluso/stores/redis-rest";
+import { Runtime } from "oluso-shield/engine";
+import { guard } from "oluso-shield/fetch";
+import { RedisRestStore } from "oluso-shield/stores/redis-rest";
 import policy from "../../oluso-policy.json" with { type: "json" };
 
 const env = (name) => Netlify.env.get(name);
@@ -181,7 +182,7 @@ export const config = { path: "/*", excludedPath: ["/*.css", "/*.js"] };
 arguments pass through to it, and to `clientIp`, `waitUntil`, and the hooks.
 
 ```js
-import { guard } from "oluso/fetch";
+import { guard } from "oluso-shield/fetch";
 import { runtime } from "./oluso.js";
 
 // Deno
@@ -201,9 +202,9 @@ Bun.serve({
 | `client` | An `Oluso` client to share between handlers, in place of the client's options. |
 
 The handler names an outcome with the `X-Oluso-Outcome` response header, which never leaves, or with
-`stateOf(request).setOutcome("failure")`. `stateOf` comes from `oluso/fetch`. In Hono, pass it `c.req.raw`.
+`stateOf(request).setOutcome("failure")`. `stateOf` comes from `oluso-shield/fetch`. In Hono, pass it `c.req.raw`.
 
-Behind a proxy of your own, read the address from the header it sets, as `forwardedFor` does in `oluso/next`.
+Behind a proxy of your own, read the address from the header it sets, as `forwardedFor` does in `oluso-shield/next`.
 
 ## Node.js servers
 
@@ -211,7 +212,7 @@ Express, Fastify, and `node:http` take `runtime` the same way:
 
 ```js
 import express from "express";
-import oluso from "oluso/express";
+import oluso from "oluso-shield/express";
 import { runtime } from "./oluso.js";
 
 const app = express();
@@ -219,12 +220,12 @@ app.use(oluso({ runtime }));
 ```
 
 ```js
-import olusoFastify from "oluso/fastify";
+import olusoFastify from "oluso-shield/fastify";
 app.register(olusoFastify, { runtime });
 ```
 
 ```js
-import { withOluso } from "oluso/http";
+import { withOluso } from "oluso-shield/http";
 http.createServer(withOluso(listener, { runtime })).listen(8000);
 ```
 
@@ -247,5 +248,6 @@ With `runtime`:
 - The runtime's `FAIL_OPEN` and `OUTCOME_HEADER` stand for the client's `failOpen` and `outcomeHeader`. Set them in
   the runtime's settings. A client option that says otherwise throws, so a setting is never ignored.
 - The runtime's `KEY_PROVIDER` and `TRUST_PROVIDER` get the request the adapter got: the standard `Request` in
-  `oluso/fetch`, `oluso/next`, and `oluso/cloudflare`, and the framework's own request in Express, Fastify, and
-  `node:http`. The client's `keys` and `account` options work too, and an account one gives stands.
+  `oluso-shield/fetch`, `oluso-shield/next`, and `oluso-shield/cloudflare`, and the framework's own request in
+  Express, Fastify, and `node:http`. The client's `keys` and `account` options work too, and an account one gives
+  stands.

@@ -102,10 +102,17 @@ export class MemoryStore {
     return times.push(now);
   }
 
+  /** Hits are kept in the order they came, so the ones in the window are found without reading a flood of them. The
+   * steps are those of Python's bisect_right, so both give one answer even when a clock steps back between two hits. */
   count(key, window, now) {
-    let count = 0;
-    for (const time of this.hits.get(key) ?? []) if (time > now - window) count++;
-    return count;
+    const times = this.hits.get(key) ?? [], cutoff = now - window;
+    let low = 0, high = times.length;
+    while (low < high) {
+      const middle = Math.floor((low + high) / 2);
+      if (cutoff < times[middle]) high = middle;
+      else low = middle + 1;
+    }
+    return times.length - low;
   }
 
   addMember(key, member, window, now) {

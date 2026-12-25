@@ -1,0 +1,14 @@
+{
+  "version": "ci",
+  "mode": "enforce",
+  "challenge": {"difficulty": 10},
+  "routes": [{"name": "sign-in", "path_prefix": "/api/login", "methods": ["POST"], "action": "login"}],
+  "actions": {
+    "default": {"challenge_at": 60, "block_at": 100},
+    "login": {
+      "limits": [
+        {"name": "login-failures", "by": "ip", "outcome": "failure", "max": 3, "window": 900, "verdict": "challenge"}
+      ]
+    }
+  }
+}

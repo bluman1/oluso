@@ -7,12 +7,25 @@ if (!defined('ABSPATH')) {
 }
 
 /**
- * Reports a payment that failed in the shopper's own request as card_declined. Nothing here runs without
- * WooCommerce. A failure that a payment service reports later, in a request of its own, says nothing about the
- * sender of that request, so only an order this request sent to payment counts.
+ * Names the policy action for WooCommerce's account forms, and reports a payment that failed in the shopper's own
+ * request as card_declined. Nothing here runs without WooCommerce. A failure that a payment service reports later, in
+ * a request of its own, says nothing about the sender of that request, so only an order this request sent to payment
+ * counts.
  */
 final class Oluso_WooCommerce
 {
+    /**
+     * The sign-in, reset, and registration forms, which WooCommerce handles whatever page they post to: the fields it
+     * looks for, and the field that names the account.
+     */
+    private const ACCOUNT_FORMS = [
+        [['login', 'username', 'password'], 'username'],
+        [['wc_reset_password'], 'user_login'],
+        [['register', 'email'], 'email'],
+    ];
+    /** The fields of the form for saving a card, which WooCommerce handles on any page of the site. */
+    private const CARD_FORM = ['woocommerce_add_payment_method', 'payment_method'];
+
     private static ?int $order_id = null;
     /** The order had already failed before this attempt, so another failure doesn't change its status. */
     private static bool $failed_before = false;
@@ -20,6 +33,8 @@ final class Oluso_WooCommerce
     private static bool $accepted = false;
     /** The last status the order moved to in this request. */
     private static ?string $moved_to = null;
+    /** A payment before the last one in this request failed. A batch can hold many. */
+    private static bool $declined_earlier = false;
 
     public static function boot(): void
     {
@@ -30,6 +45,45 @@ final class Oluso_WooCommerce
         add_filter('woocommerce_payment_successful_result', [self::class, 'successful_result'], PHP_INT_MAX, 1);
         add_action('woocommerce_rest_checkout_process_payment_with_context', [self::class, 'blocks_result'], PHP_INT_MAX, 2);
         add_action('shutdown', [self::class, 'report'], PHP_INT_MAX, 0);
+    }
+
+    /**
+     * The policy action for the WooCommerce form this request posts, and the field that names its account.
+     *
+     * The action takes the place of the path's own, so extra fields mustn't move a request off limits it would meet
+     * without them. Sign-in limits count tries by account, and the limits on cards, comments, and batches count by
+     * session or allow fewer from one address, so neither covers the other. No page sends an account form together
+     * with one of those, and a request that does is mixed_form, which the policy refuses.
+     *
+     * The paths of wp-login.php and xmlrpc.php have sign-in limits already. WooCommerce reads no form in a request
+     * under /wp-json/, but it does read the account forms in one that names its REST route with rest_route. It saves a
+     * card only from a page of the site.
+     *
+     * @return array{0: string, 1: ?string}|null
+     */
+    public static function form(): ?array
+    {
+        if (!class_exists('WooCommerce', false)) {
+            return null;
+        }
+        $script = Oluso_Request::script();
+        $path = explode('?', (string) ($_SERVER['REQUEST_URI'] ?? ''), 2)[0];
+        if (in_array($script, ['wp-login.php', 'xmlrpc.php'], true) || str_contains($path, rest_get_url_prefix() . '/')) {
+            return null;
+        }
+        $rest = Oluso_Request::rest_route() !== null;
+        $card = $script === 'index.php' && !$rest && self::posts(self::CARD_FORM);
+        foreach (self::ACCOUNT_FORMS as [$fields, $account]) {
+            if (self::posts($fields)) {
+                return [$card || $rest || $script === 'wp-comments-post.php' ? 'mixed_form' : 'login', $account];
+            }
+        }
+        return $card ? ['save_card', null] : null;
+    }
+
+    private static function posts(array $fields): bool
+    {
+        return array_diff($fields, array_keys($_POST)) === [];
     }
 
     /**
@@ -56,6 +110,7 @@ final class Oluso_WooCommerce
     public static function attempt($order): void
     {
         if (is_object($order) && method_exists($order, 'get_id') && method_exists($order, 'has_status')) {
+            self::$declined_earlier = self::$declined_earlier || self::$moved_to === 'failed';
             self::$order_id = (int) $order->get_id();
             self::$failed_before = (bool) $order->has_status('failed');
             self::$accepted = false;
@@ -109,7 +164,7 @@ final class Oluso_WooCommerce
         }
         try {
             $order = function_exists('wc_get_order') ? wc_get_order(self::$order_id) : null;
-            if (!is_object($order) || !self::declined($order)) {
+            if (!is_object($order) || !(self::$declined_earlier || self::declined($order))) {
                 return;
             }
             $exchange->setOutcome('card_declined');

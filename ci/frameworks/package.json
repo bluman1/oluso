@@ -1,0 +1,6 @@
+{
+  "name": "oluso-ci-frameworks",
+  "description": "The frameworks that clients/js/test runs against when OLUSO_FRAMEWORKS names this folder",
+  "private": true,
+  "dependencies": { "express": "^5", "fastify": "^5" }
+}

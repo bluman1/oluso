@@ -20,18 +20,21 @@ from .rules import Rule, RuleError, RuleSet, resolve
 Network = Union[ipaddress.IPv4Network, ipaddress.IPv6Network]
 
 _LIST_FIELDS = (
-    "oob_domains", "scanner_paths", "bad_user_agents", "bad_user_agent_markers", "automation_markers",
-    "tool_user_agent_prefixes", "disposable_email_domains", "tor_exit_ips", "internal_hostnames",
+    "oob_domains", "scanner_paths", "bad_user_agents", "bad_user_agent_markers", "scanner_user_agent_markers",
+    "automation_markers", "tool_user_agent_prefixes", "disposable_email_domains", "tor_exit_ips", "internal_hostnames",
     "internal_host_suffixes", "wildcard_dns_suffixes", "open_redirectors", "injection_markers", "header_markers",
+    "tool_headers",
 )
 _KNOWN = set(_LIST_FIELDS) | {"name", "version", "description", "min_browser_versions", "datacenter_asns",
-                              "blocked_networks", "extends", "verified_crawlers", "rules", "upstream", "overrides"}
+                              "blocked_networks", "extends", "remove", "verified_crawlers", "rules", "upstream",
+                              "overrides"}
 PACKS_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "rulepacks")
 DEFAULT_PACK = os.path.join(PACKS_DIR, "default.json")
 MAX_EXTENDS = 4
 _SHIPPED = re.compile(r"oluso:([a-z0-9_-]+(?:/[a-z0-9_-]+)?)")  # oluso:default, oluso:incidents/2026-12
 _DATE = re.compile(r"\d{4}-\d{2}-\d{2}")
 _CRAWLER_NAME = re.compile(r"[a-z0-9][a-z0-9._-]{0,39}")
+_HEADER_NAME = re.compile(r"[a-z0-9!#$%&'*+.^_`|~-]+")
 _CRAWLER_KEYS = {"name", "markers", "networks", "source", "published", "checked"}
 STALE_CRAWLER_LIST_DAYS = 90
 MAX_CRAWLERS = 50
@@ -156,9 +159,12 @@ class Rulepack:
     open_redirectors: Tuple[str, ...]
     injection_markers: Tuple[str, ...]
     header_markers: Tuple[str, ...] = ()
+    scanner_user_agent_markers: Tuple[str, ...] = ()
+    tool_headers: Tuple[Tuple[str, str], ...] = ()  # a header's name, and text its value holds, or "" for any value
     verified_crawlers: Tuple[Crawler, ...] = ()
     sources: Tuple[str, ...] = ()  # the files this pack was read from, its own and the ones it extends
     ruleset: RuleSet = RuleSet()
+    unmatched_removals: Tuple[Tuple[str, str], ...] = ()  # (list, entry) a remove names and no base pack has
 
     @property
     def rules(self) -> Tuple[Rule, ...]:
@@ -194,6 +200,8 @@ class Rulepack:
                 when = f"last checked {crawler.checked}" if crawler.checked else "never checked"
                 out.append(f"verified_crawlers {crawler.name}: the network list was {when}; a crawler on a newer "
                            "range meets the browser checks. Run scripts/update_crawlers.py")
+        out += [f"remove: no pack this one extends lists {entry!r} in {key}, so nothing was removed"
+                for key, entry in self.unmatched_removals]
         return out
 
     def blocked_network_for(self, ip: str, now: Optional[float] = None):
@@ -213,11 +221,40 @@ class Rulepack:
         return None
 
 
-def _strings(data: dict, key: str, lower: bool = True) -> Tuple[str, ...]:
+def _strings(data: dict, key: str, lower: bool = True, where: str = "") -> Tuple[str, ...]:
     value = data.get(key, [])
     if not isinstance(value, list) or not all(isinstance(v, str) for v in value):
-        raise RulepackError(f"{key} must be a list of strings")
-    return tuple(v.strip().lower() if lower else v.strip() for v in value if v.strip())
+        raise RulepackError(f"{where}{key} must be a list of strings")
+    return tuple(_as_read(v, lower) for v in value if v.strip())
+
+
+def _as_read(value, lower: bool = True):
+    """A list's entry as the checks compare it. One that isn't text stays as it is, to be refused later."""
+    if not isinstance(value, str):
+        return value
+    return value.strip().lower() if lower else value.strip()
+
+
+def _tool_headers(entries: Tuple[str, ...]) -> Tuple[Tuple[str, str], ...]:
+    """Each entry as a header's name and the text its value holds: x-example-scan-id, or trace-test: example."""
+    out = []
+    for entry in entries:
+        name, _, value = entry.partition(":")
+        if not _HEADER_NAME.fullmatch(name):
+            raise RulepackError(f"tool_headers: {entry!r} isn't a header name, or a name, a colon, and a value")
+        out.append((name, value.strip()))
+    return tuple(out)
+
+
+def _removals(data: dict) -> dict:
+    """What a pack's remove leaves out of the packs it extends: entries by list, written as they load."""
+    raw = data.get("remove", {})
+    if not isinstance(raw, dict):
+        raise RulepackError("remove must map a list, such as scanner_paths, to the entries to leave out")
+    unknown = sorted(set(raw) - set(_LIST_FIELDS))
+    if unknown:
+        raise RulepackError(f"remove: unknown list: {', '.join(unknown)}")
+    return {key: _strings(raw, key, key != "bad_user_agents", "remove: ") for key in raw}
 
 
 def _oob_pattern(domains: Tuple[str, ...]) -> Pattern:
@@ -239,12 +276,20 @@ def _read(path: str) -> dict:
     return data
 
 
-def _merge(base: dict, overlay: dict) -> dict:
-    """The overlay's entries added to its base's. Lists keep the base's order, then the overlay's new entries;
-    maps take the overlay's value for a key both name; name, version, and description come from the overlay."""
+def _merge(base: dict, overlay: dict, unmatched: List[Tuple[str, str]]) -> dict:
+    """The overlay's entries added to its base's. Lists keep the base's order, without the entries the overlay
+    removes, then the overlay's new entries; maps take the overlay's value for a key both name; name, version, and
+    description come from the overlay. unmatched collects each entry the overlay removes that its base doesn't have."""
+    base = dict(base)
+    for key, gone in _removals(overlay).items():
+        old = base.get(key)
+        if isinstance(old, list):  # anything else is missing, or refused once the packs are merged
+            as_read = [_as_read(v, key != "bad_user_agents") for v in old]
+            base[key] = [v for v, read in zip(old, as_read) if read not in gone]
+        unmatched.extend((key, entry) for entry in gone if not isinstance(old, list) or entry not in as_read)
     merged = dict(base)
     for key, value in overlay.items():
-        if key == "extends":
+        if key in ("extends", "remove"):
             continue
         old = base.get(key)
         if isinstance(old, list) and isinstance(value, list):
@@ -262,13 +307,16 @@ def ships(path: Optional[str]) -> bool:
     return path is not None and os.path.realpath(path).startswith(os.path.realpath(PACKS_DIR) + os.sep)
 
 
-def _resolve(data: dict, path: Optional[str], chain: List[str], layers: List[Tuple[bool, dict]]) -> dict:
+def _resolve(data: dict, path: Optional[str], chain: List[str], layers: List[Tuple[bool, dict]],
+             unmatched: List[Tuple[str, str]]) -> dict:
     """data with the packs it extends merged in. extends is a path relative to the file that names it, or
     oluso:<name> for a pack that ships with Oluso, which works from anywhere, including a pack given as a dict.
-    layers collects each pack as written, outermost first, and whether it ships with Oluso."""
+    layers collects each pack as written, outermost first, and whether it ships with Oluso. unmatched is _merge's."""
     layers.append((ships(path), data))
     extends = data.get("extends")
     if extends is None:
+        if "remove" in data:
+            raise RulepackError("remove leaves entries out of the pack this one extends, and this one extends none")
         return data
     if not isinstance(extends, str) or not extends.strip():
         raise RulepackError("extends must be the path of another rule pack, or oluso:default")
@@ -286,12 +334,13 @@ def _resolve(data: dict, path: Optional[str], chain: List[str], layers: List[Tup
     if base_path in chain or len(chain) > MAX_EXTENDS:
         raise RulepackError(f"extends goes in a circle or more than {MAX_EXTENDS} packs deep: {base_path}")
     chain.append(base_path)
-    return _merge(_resolve(_read(base_path), base_path, chain, layers), data)
+    return _merge(_resolve(_read(base_path), base_path, chain, layers, unmatched), data, unmatched)
 
 
 def load_rulepack(source: Union[str, Mapping, None] = None) -> Rulepack:
     """Load and check a rule pack from a JSON file path or an already-parsed dict. With no source, the default
-    pack that ships with Oluso. A pack that names another in extends adds to it."""
+    pack that ships with Oluso. A pack that names another in extends adds to it, and leaves out what it lists in
+    remove."""
     path = os.path.abspath(DEFAULT_PACK if source is None else source) if not isinstance(source, Mapping) else None
     return parse_rulepack(dict(source) if isinstance(source, Mapping) else _read(path), path)
 
@@ -300,10 +349,11 @@ def parse_rulepack(data: dict, path: Optional[str] = None) -> Rulepack:
     """Check a rule pack that's already parsed. path is the file it came from, or will be written to."""
     chain = [path] if path else []
     layers: List[Tuple[bool, dict]] = []
+    unmatched: List[Tuple[str, str]] = []
     unknown = sorted(set(data) - _KNOWN)
     if unknown:
         raise RulepackError(f"unknown field: {', '.join(unknown)}")
-    data = _resolve(data, path, chain, layers)
+    data = _resolve(data, path, chain, layers, unmatched)
 
     unknown = sorted(set(data) - _KNOWN)
     if unknown:
@@ -365,9 +415,12 @@ def parse_rulepack(data: dict, path: Optional[str] = None) -> Rulepack:
         open_redirectors=lists["open_redirectors"],
         injection_markers=lists["injection_markers"],
         header_markers=lists["header_markers"],
+        scanner_user_agent_markers=lists["scanner_user_agent_markers"],
+        tool_headers=_tool_headers(lists["tool_headers"]),
         verified_crawlers=_crawlers(data.get("verified_crawlers", [])),
         sources=tuple(reversed(chain)),
         ruleset=ruleset,
+        unmatched_removals=tuple(unmatched),
     )
 
 

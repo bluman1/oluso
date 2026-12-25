@@ -1,5 +1,6 @@
 """Command line.
 
+    python -m oluso init [--dir .] [--out oluso-policy.json] [--json] [--dry-run] [--force]
     python -m oluso init --list
     python -m oluso init --template store [--out policy.json] [--rulepack rulepack.json] [--force]
     python -m oluso check --policy policy.json [--rulepack rulepack.json] [--json]
@@ -7,6 +8,9 @@
     python -m oluso update --rulepack rulepack.json [--accept] [replay options]
     python -m oluso contribute RULE_ID --rulepack rulepack.json --out DIR [replay options]
     python -m oluso paths learn access.log --host shop.example.com
+    python -m oluso dashboard app.log [--policy policy.json] [--before old-policy.json] [--out oluso-dashboard.html]
+    python -m oluso alert app.log [--since 15m] [--min 100]
+    python -m oluso blocklist app.log [--min-blocks 50] [--format plain|cloudflare|nginx|ipset]
     python -m oluso.replay ...        (see oluso/replay.py)
     python -m oluso.money ...         (see oluso/money.py)
 """
@@ -18,21 +22,20 @@ import os
 import sys
 from typing import Optional, Sequence
 
-from . import customize, paths
+from . import customize, dashboard, discover, paths, watch
 from .policy import PolicyError, load_policy
 from .rulepack import RulepackError, load_rulepack
 from .templates import TEMPLATES, template
 
 
 def _init(args) -> int:
-    if args.list or not (args.template or args.rulepack):
+    if args.list:
         width = max(len(name) for name in TEMPLATES)
         for name, (summary, _) in TEMPLATES.items():
             print(f"{name.ljust(width)}  {summary}")
         return 0
-    if args.out and not args.template:
-        print("init: --out needs --template", file=sys.stderr)
-        return 1
+    if not args.template:
+        return _init_from_app(args)
     for path in (args.out, args.rulepack):
         if path and os.path.exists(path) and not args.force:
             print(f"init: {path} already exists; add --force to replace it", file=sys.stderr)
@@ -52,6 +55,35 @@ def _init(args) -> int:
         # A policy may be going to standard output, so this doesn't when it is.
         print(f"wrote a rule pack for your own rules to {args.rulepack}",
               file=sys.stderr if args.template and not args.out else sys.stdout)
+    return 0
+
+
+def _init_from_app(args) -> int:
+    """Reads the app in --dir, and writes a policy for the routes it found."""
+    if not os.path.isdir(args.dir):
+        print(f"init: no folder at {args.dir}", file=sys.stderr)
+        return 1
+    out = args.out or "oluso-policy.json"
+    if not args.dry_run:
+        for path in (out, args.rulepack):
+            if path and os.path.exists(path) and not args.force:
+                print(f"init: {path} already exists; add --force to replace it", file=sys.stderr)
+                return 1
+    found = discover.scan(args.dir)
+    data = discover.policy(found)
+    if not args.dry_run:
+        with open(out, "w", encoding="utf-8") as fh:
+            fh.write(json.dumps(data, indent=2) + "\n")
+        if args.rulepack:
+            with open(args.rulepack, "w", encoding="utf-8") as fh:
+                fh.write(json.dumps(customize.new_pack(), indent=2) + "\n")
+    wrote = None if args.dry_run else out
+    if args.json:
+        json.dump(dict(found, policy=data, wrote=wrote, rulepack=None if args.dry_run else args.rulepack),
+                  sys.stdout, indent=2, ensure_ascii=False)
+        sys.stdout.write("\n")
+    else:
+        sys.stdout.write(discover.report(found, data, wrote, args.rulepack if wrote else None))
     return 0
 
 
@@ -108,13 +140,17 @@ def _check_json(policy, pack, errors: list) -> int:
 
 
 def main(argv: Optional[Sequence[str]] = None) -> int:
-    parser = argparse.ArgumentParser(prog="python -m oluso")
+    command = os.path.basename(sys.argv[0]) if sys.argv and sys.argv[0] else ""
+    parser = argparse.ArgumentParser(prog="oluso-shield" if command.startswith("oluso-shield") else "python -m oluso")
     sub = parser.add_subparsers(dest="command", required=True)
-    init = sub.add_parser("init", help="write a starter policy for a kind of business")
-    init.add_argument("--template", choices=list(TEMPLATES), help="the kind of business")
+    init = sub.add_parser("init", help="write a starter policy from the app's routes, or from a template")
+    init.add_argument("--dir", default=".", help="the app's folder; the current one when left out")
+    init.add_argument("--template", choices=list(TEMPLATES), help="start from this template instead of the app")
     init.add_argument("--list", action="store_true", help="list the templates")
-    init.add_argument("--out", help="file to write; standard output when left out")
+    init.add_argument("--out", help="file to write: oluso-policy.json for an app, standard output for a template")
     init.add_argument("--rulepack", help="also write a rule pack for your own rules to this file")
+    init.add_argument("--json", action="store_true", help="print what init found as JSON")
+    init.add_argument("--dry-run", action="store_true", help="print what init finds, and write nothing")
     init.add_argument("--force", action="store_true", help="replace the files if they exist")
     check = sub.add_parser("check", help="validate a policy and a rule pack")
     check.add_argument("--policy", required=True)
@@ -142,13 +178,18 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     learn = path_list.add_subparsers(dest="paths_command", required=True).add_parser(
         "learn", help="suggest a list of a site's paths from its access logs, for you to review")
     paths.add_options(learn)
+    dashboard.add_options(sub.add_parser("dashboard", help="write a page that shows what Oluso decided, from its logs"))
+    watch.add_alert_options(sub.add_parser("alert", help="say how many requests Oluso flagged, and exit 3 past a level"))
+    watch.add_blocklist_options(sub.add_parser("blocklist", help="list the networks Oluso blocked most, for a firewall"))
     args = parser.parse_args(argv)
     if args.command == "init":
         return _init(args)
     if args.command == "check":
         return _check(args)
     run = {"test": customize.test_command, "contribute": customize.contribute_command,
-           "update": customize.update_command, "paths": paths.learn_command}[args.command]
+           "update": customize.update_command, "paths": paths.learn_command,
+           "dashboard": dashboard.command, "alert": watch.alert_command,
+           "blocklist": watch.blocklist_command}[args.command]
     try:
         return run(args)
     except (ValueError, OSError) as exc:  # PolicyError and RulepackError are ValueErrors

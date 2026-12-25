@@ -1,11 +1,14 @@
-# Runs every test suite on each pull request and on main. Pull requests from forks get a read-only token and no
-# secrets, and an outside contributor's run waits for a maintainer to approve it. Actions are pinned to commits.
+# Runs every test suite, and the reverse proxy configs, on each pull request and on main. Pull requests from forks
+# get a read-only token and no secrets, and an outside contributor's run waits for a maintainer to approve it. Actions
+# are pinned to commits, Docker images to digests, and the npm and Gradle packages the tests need to the hashes in ci/.
+# Branch rules require some jobs by name, so don't rename a job.
 name: CI
 
 on:
   push:
     branches: [main]
   pull_request:
+  workflow_call: # release.yml runs it on the tagged commit before it builds anything
 
 permissions:
   contents: read
@@ -35,6 +38,7 @@ jobs:
           node-version: "22"
       - name: Install redis-server
         run: sudo apt-get update -q && sudo apt-get install -y -q --no-install-recommends redis-server
+      # 3.10 runs with the standard library alone, as the package needs; 3.x adds the optional packages.
       - name: Install Django and redis, for the tests that use them
         if: matrix.python == '3.x'
         run: python -m pip install --disable-pip-version-check "Django>=4.2" "redis>=5"
@@ -57,9 +61,66 @@ jobs:
           node-version: "22"
       - name: Install redis-server
         run: sudo apt-get update -q && sudo apt-get install -y -q --no-install-recommends redis-server
+      - name: Install redis, for the tests that share Redis counters with Python
+        run: python -m pip install --disable-pip-version-check "redis>=5"
+      - name: Install Express and Fastify
+        working-directory: ci/frameworks
+        run: npm ci --ignore-scripts --no-audit --no-fund
+      - name: Install wrangler, for the Cloudflare tests
+        working-directory: ci/wrangler
+        run: npm ci --ignore-scripts --no-audit --no-fund
+      - name: Start a sidecar
+        run: ci/sidecar/start.sh "$RUNNER_TEMP/sidecar.log"
       - name: Test
         working-directory: clients/js
+        env:
+          OLUSO_FRAMEWORKS: ${{ github.workspace }}/ci/frameworks
+          OLUSO_SIDECAR_URL: http://127.0.0.1:9180
+          WRANGLER: ${{ github.workspace }}/ci/wrangler/node_modules/.bin/wrangler
+        run: |
+          set -o pipefail
+          npm test 2>&1 | tee "$RUNNER_TEMP/js.log"
+      # Redis goes by its own clock, so it can't replay the traces that move the caller's. Nothing else may skip.
+      - name: Check that no other test was skipped
+        run: |
+          grep -q '^# skipped ' "$RUNNER_TEMP/js.log"
+          if grep '# SKIP' "$RUNNER_TEMP/js.log" | grep -v 'Redis keeps time and keys its own way here'; then
+            echo "::error::These tests were skipped. Install or set what they need."
+            exit 1
+          fi
+      - name: Test the browser client
+        working-directory: clients/browser
         run: npm test
+
+  next:
+    name: Next.js
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      NEXT_TELEMETRY_DISABLED: "1"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.x"
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "22"
+      - name: Install Next.js
+        working-directory: ci/next
+        run: npm ci --ignore-scripts --no-audit --no-fund
+      - name: Build the app
+        working-directory: ci/next
+        run: npm run build
+      - name: Start a sidecar
+        run: ci/sidecar/start.sh "$RUNNER_TEMP/sidecar.log"
+      - name: Test the proxy and a route handler
+        working-directory: ci/next
+        env:
+          OLUSO_SIDECAR_URL: http://127.0.0.1:9180
+        run: npm run check
 
   go:
     name: Go ${{ matrix.go }}
@@ -95,3 +156,63 @@ jobs:
         run: docker run --rm --network none -v "$PWD/clients":/clients:ro "$PHP_IMAGE" php /clients/php/tests/run.php
       - name: WordPress plugin
         run: docker run --rm --network none -v "$PWD/clients":/clients:ro "$PHP_IMAGE" php /clients/wordpress/tests/run.php
+
+  # The code uses CryptoKit and the tests use Network, which only Apple's systems have.
+  swift:
+    name: Swift
+    runs-on: macos-26
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.x"
+      - name: Test
+        run: |
+          python clients/browser/test/challenge_app.py > "$RUNNER_TEMP/app-url" &
+          for _ in $(seq 50); do [ -s "$RUNNER_TEMP/app-url" ] && break; sleep 0.2; done
+          OLUSO_TEST_APP_URL=$(cat "$RUNNER_TEMP/app-url")
+          export OLUSO_TEST_APP_URL
+          swift test --package-path clients/mobile/swift
+
+  kotlin:
+    name: Kotlin
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    env:
+      GRADLE_IMAGE: gradle:9.8.1-jdk21@sha256:5ec5f726f14851a11a1bac6e6a5720e41062c33357053e7717eb0d189a6f1db9
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.x"
+      # Gradle checks each package it downloads against ci/kotlin/verification-metadata.xml. After a change to the
+      # versions in build.gradle.kts, write the file again with gradle --write-verification-metadata sha256 test.
+      - name: Test
+        run: |
+          python clients/browser/test/challenge_app.py > "$RUNNER_TEMP/app-url" &
+          for _ in $(seq 50); do [ -s "$RUNNER_TEMP/app-url" ] && break; sleep 0.2; done
+          OLUSO_TEST_APP_URL=$(cat "$RUNNER_TEMP/app-url")
+          export OLUSO_TEST_APP_URL
+          docker run --rm --network host -e OLUSO_TEST_APP_URL -v "$PWD/clients/mobile":/src:ro \
+            -v "$PWD/ci/kotlin":/ci:ro "$GRADLE_IMAGE" sh -c 'mkdir -p /tmp/mobile/kotlin/gradle &&
+              cp -r /src/kotlin /src/fixtures /tmp/mobile && cd /tmp/mobile/kotlin &&
+              cp /ci/verification-metadata.xml gradle && gradle --no-daemon test'
+
+  proxies:
+    name: Reverse proxies
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.x"
+      - name: Check nginx, Caddy, Traefik, and Envoy in front of the sidecar
+        run: scripts/proxy-check/run.sh

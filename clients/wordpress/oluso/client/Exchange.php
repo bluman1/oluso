@@ -8,6 +8,7 @@ namespace Oluso;
 final class Exchange
 {
     private ?string $outcome = null;
+    private ?string $otherwise = null;
     private ?string $headerOutcome = null;
     /** @var array<string, string> */
     private array $keys = [];
@@ -16,10 +17,20 @@ final class Exchange
     {
     }
 
-    /** Says how the request went: "failure", "success", "not_found", or an outcome the policy declares. */
-    public function setOutcome(string $outcome): void
+    /**
+     * Says how the request went: "failure", "success", "not_found", or an outcome the policy declares. The sidecar
+     * ignores one the policy lacks, or counts $otherwise in its place.
+     */
+    public function setOutcome(string $outcome, ?string $otherwise = null): void
     {
         $this->outcome = $outcome;
+        $this->otherwise = $otherwise;
+    }
+
+    /** What to count when the policy doesn't declare outcome(), or null. */
+    public function otherwise(): ?string
+    {
+        return $this->otherwise;
     }
 
     /** Reports a key the app learned while answering, such as the fingerprint of a declined card. */

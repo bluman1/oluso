@@ -2,7 +2,8 @@
 
 This page reports what Oluso would have done during a real attack, measured by replaying the attacked services'
 access logs through the engine. Nothing here comes from synthetic traffic except the disguised runs, which take
-the real attack requests and change only their headers.
+the real attack requests and change only their headers, and the public lab datasets near the end, which anyone can
+download and replay.
 
 ## The data
 
@@ -84,7 +85,9 @@ real visitors' requests in the rest.
 | Forged Chrome/131 sign-in spray | 95.0% | 95.0% | 84.9% | 90.0% |
 | Rotating-address data scraper | 85.7% | 95.9% | 57.6% | 90.7% |
 
-With a setup per address, the five attacks together went from 90.5% to 97.4% caught. Of the five rules, the one the
+With a setup per address, the five attacks together went from 90.5% to 97.4% caught. The brute force from one address
+is 13,228 of those 18,244 requests, so the four attacks spread over many addresses show the rules' effect better:
+together they went from 65.7% to 90.8%. Of the five rules, the one the
 caught requests named most often was the under-attack limit, which challenges new addresses while a site fails far
 more than usual. Paths the sites don't have and repeated not-found answers came next.
 
@@ -112,6 +115,236 @@ on a live site, would have caught nothing more here.
 
 These attackers used addresses on the same networks as real customers. A rule that judges the network can't tell
 them apart, which is why the counters across addresses matter more here than anything about one request.
+
+## A one-address scan of five APIs
+
+Later the same month, one rented server sent 56,930 requests to five APIs in about six hours, at up to 1,535 a
+minute. Every request carried the forged Chrome/131 user agent of the sign-in spray. Most also sent
+client hints and about a third sent fetch metadata, so each request looked more like a browser than the earlier
+campaigns did. It tried about 27,500 distinct paths, every common method, and the sign-in and password-reset
+routes. It also asked the CDN for thousands of subdomains that don't exist. Those never reached a server, so they
+aren't in these logs. No route behind a sign-in answered it.
+
+Each API runs Oluso with a store of its own, so each log was replayed alone, as it runs in production. With one
+address, a setup per address is one setup, so the table has one disguised column. The numbers in brackets are from
+before `repeat_flags` (below).
+
+| API | Attack requests | Let through, as logged | Let through, full browser headers | First catch |
+|---|---|---|---|---|
+| 1 | 33,891 | 5 (5) | 5 (5) | request 1 |
+| 2 | 16,469 | 26 (36) | 29 (42) | request 5, 166 seconds in |
+| 3 | 4,328 | 1 (1) | 1 (1) | request 2 |
+| 4 | 1,678 | 3 (9) | 3 (9) | request 2 |
+| 5 | 564 | 4 (15) | 17 (28) | request 3 |
+| All five | 56,930 | 39 (66) | 55 (85) | |
+
+That is 99.93% caught as logged and 99.90% with full browser headers. No request from known good traffic was flagged
+on any API, before or after the change.
+
+Most requests that got through were sign-in tries the app refused, sent a few seconds apart, just after a flag on the
+address ran out. The attacker kept going through every expiry, so each new hour began with a few free tries. A flag
+that comes back now lasts four times longer each time, up to a day (`repeat_flags` in
+[How it works](how-it-works.md#limits)), which took 27 of the 66 away. On APIs 2, 4, and 5 with full browser headers,
+flags that lasted a day from the first one would have let 12 of the 79 through instead of 49. They would also keep
+real people on a shared address out for a day after one caught device, so a first flag keeps its usual length.
+
+The server's network is a small hosting company that isn't on the rule pack's `datacenter_asns`, like the brute
+force's, so the `datacenter` signal didn't fire. Everything was caught by request checks and counters.
+
+## A public lab dataset
+
+The logs above belong to one operator, so nobody else can check these numbers against them.
+[CSE-CIC-IDS2018](https://registry.opendata.aws/cse-cic-ids2018/) is a public dataset that anyone can download. The
+Canadian Institute for Cybersecurity and the Communications Security Establishment recorded it on a lab network in AWS
+in February 2018 (Sharafaldin, Lashkari, and Ghorbani, ICISSP 2018). Scripted attackers went after the lab's web
+servers, one of them running DVWA, a PHP app built to be vulnerable, while scripted users browsed the web from the same
+network. The dataset ships full packet captures. The extractor in [scripts/public-datasets](../scripts/public-datasets/)
+rebuilt every plain-HTTP request and its response code from them, and the replay read the result like an access log.
+
+Three setups of the basic template were scored, all in shadow mode:
+
+| Setup | What changes |
+|---|---|
+| Untouched | Nothing. The template knows nothing about the app. |
+| Adopter | The two edits the template asks for: the sign-in route's path and the session cookie. |
+| Outcomes | Adopter, plus failed sign-ins reported to Oluso, as the template asks of a form that doesn't answer a failure with a 401. |
+
+The rule pack is the default with its stale-browser cutoffs moved back to February 2018. Without that change, the lab's
+Firefox 58, current at the time, looked years out of date.
+
+### Web attacks
+
+All six attacks came from one address. Each cell is the share of the attack's requests caught.
+
+| Attack | Requests | Untouched | Adopter | Outcomes |
+|---|---|---|---|---|
+| Brute force on the sign-in form, 22 Feb | 6,900 | 99.0% | 99.3% | 99.3% |
+| Brute force on the sign-in form, 23 Feb | 6,244 | 99.4% | 99.8% | 99.8% |
+| Cross-site scripting, 22 Feb | 3,861 | 100% | 100% | 100% |
+| Cross-site scripting, 23 Feb | 7,313 | 100% | 100% | 100% |
+| SQL injection, 22 Feb | 27 | 100% | 100% | 100% |
+| SQL injection, 23 Feb | 34 | 100% | 100% | 100% |
+
+The one known good visitor, a browser on the New Brunswick education network where the dataset's authors work, was
+flagged on none of its 4 requests.
+
+The untouched template doesn't know where the sign-in form is, and the brute force sent about 100 requests a minute,
+under the 120 a minute that the address limit allows. The first run of this replay caught none of it. Templates now
+[look for sign-in forms nobody named](templates.md#sign-in-forms-nobody-named), which finds `/DVWA/login.php`. A script
+also signs in faster than a person can retype a password, and the sign-in pace limit challenges the sixth sign-in from
+one address within ten seconds. That limit caught the brute force from request 53 on 22 February and from request 15
+on 23 February. It sets no flag, because a busy office can trip it, so some requests got through between trips. With the
+session cookie named, the session pace limit caught it at request 51 and request 13 and flagged the session for ten
+minutes. Every request let through came before that first catch: 50 on 22 February and 12 on 23 February. Reporting
+failed sign-ins changed no cell.
+
+The cross-site scripting arrived as `<script>` payloads in the query strings of page loads, 95 minutes to two hours
+after each day's brute force ended. The brute force had kept the sign-in burst limit tripped for more than an hour, so
+the flag that limit put on the address grew from one hour to four after the last try (see
+[Limits](how-it-works.md#limits)). Both cross-site scripting runs were stopped from their first request. A script in a
+URL is also challenged on its own (`script_injection` in [How it works](how-it-works.md#request-checks)), so without the
+flag the first catch would have been the first request that carried a payload: request 13 of the attack, as in an
+earlier run of this replay.
+
+The SQL injection on 22 February began almost two hours after the cross-site scripting ended. The address was still
+flagged from the attacks earlier in the day, so every request was stopped. Judged without that flag, 16 of the 27 were:
+of the other 11, 10 were ordinary page loads in the attack window and one was a lone quote (`id=3 '`), which no check
+reads as injection.
+
+The lab ran in AWS, so every attacker address is on a hosting network. With a table of network owners (see [Reproducing
+it](#reproducing-it)), the `datacenter` signal fires on every attack request. On its own it stays under the challenge
+line, and it changes no cell above. The table leaves the network owners out, because an attacker can rent addresses on
+home networks.
+
+### Floods
+
+Floods were scored with the untouched template, because a flood doesn't depend on what the app does. Caught means
+challenged or blocked, so the request never reaches the app.
+
+| Flood | Requests | Caught | First catch |
+|---|---|---|---|
+| GoldenEye, 15 Feb | 27,772 | 98.9% | request 3 |
+| Hulk, 16 Feb | 1,803,160 | 99.99% | request 2 |
+| HOIC from 10 addresses, 21 Feb | 1,082,293 | 99.89% | request 276, 3 seconds in |
+
+The address limit, 120 requests a minute from one address, caught all three. Hulk sent about 140,000 requests a minute
+from one address, and 113 got through. HOIC spread about 24,000 a minute over 10 addresses, and the 1,200 that got
+through match 120 for each address before its limit tripped. GoldenEye came in bursts of about 2,000 requests a minute,
+and 100 of the 306 it got through were in its first minute. Most requests in all three floods also named a browser older
+than the 2018 cutoffs, which on its own adds too little to stop a request.
+
+Slowloris and SlowHTTPTest aren't in the table. They hold connections open with headers or bodies that never finish, so
+the app never receives a request, and neither does Oluso. On 15 February, Slowloris left 5,016 unfinished request heads
+from one address and not one complete request. The web server's connection timeouts, or a proxy in front that waits for
+whole requests, handle these.
+
+### Browsing
+
+Thirty of the lab's user machines, picked at random, browsed the web on 22 February: 39,514 requests. The replay judged
+the 22,724 that went to 340 websites as if each site ran the untouched basic template with a store of its own.
+
+| Client | Requests | Flagged |
+|---|---|---|
+| Browsers | 22,518 | 14 (0.06%) |
+| Other clients | 206 | 6 |
+
+All 14 browser flags were challenges for `scanner_path`, on six machines that ran the same browsing script on the same
+news site. Seven were requests for a WordPress plugin's PHP script on that site, which matches the scanner list's
+`/wp-content/`, and seven went to a tracking pixel whose path carries the page's own address. A WordPress site should
+name its platform's paths as routes, so its readers' requests to them don't count as scanning (`scanner_path` in
+[How it works](how-it-works.md#request-checks)). The [WordPress templates](templates.md#wordpress) do. The 6 flags on
+other clients were an internet scanner sending requests to the lab machines' addresses.
+
+Earlier runs of this replay flagged more. The first flagged 764 browser requests (3.4%), almost all images, scripts,
+stylesheets, and fonts under WordPress folders such as `/wp-content/`, and after the third the probe limit blocked the
+machine outright. Page assets under a folder entry of the scanner list no longer count. A later run flagged 59 (0.26%),
+and 45 of those were requests to the news site's image host, where each machine sent 128 to 130 in its busiest minute.
+The starter policies now count [page assets](how-it-works.md#page-assets) at a discount: five requests whose paths end
+in an image's file name count as one, so 130 of them in a minute count as 26.
+
+Two destinations are left out of the table because they aren't websites anyone would put Oluso in front of: the cloud's
+instance metadata service, which software on the machines polled 15,757 times at a link-local address, and Windows
+Update, with 1,033 requests.
+
+### The 2017 dataset
+
+[CIC-IDS2017](https://www.unb.ca/cic/datasets/ids-2017.html) is the same lab's earlier dataset, recorded in July 2017
+on a smaller network. On the morning of Thursday 6 July, an attacker outside the network ran a brute force, cross-site
+scripting, and SQL injection against DVWA at `/dv/`. That afternoon a machine inside the network was infected and
+scanned its neighbors' web servers. The same extractor rebuilt the requests, and the same three setups were scored,
+with `/dv/login.php` as the sign-in path and the rule pack's stale-browser cutoffs moved back to July 2017.
+
+| Attack | Requests | Untouched | Adopter | Outcomes |
+|---|---|---|---|---|
+| Brute force on the sign-in form | 7,311 | 98.0% | 98.8% | 98.9% |
+| Cross-site scripting | 1,815 | 100% | 100% | 100% |
+| SQL injection | 21 | 100% | 100% | 100% |
+| Web scan from the infected machine | 96 | 95.8% | 95.8% | 95.8% |
+
+This brute force ran faster than the 2018 ones, past the address limit, which caught 7,132 of its requests under every
+setup. Its browser, Firefox 45, was more than a year old in July 2017, and that adds to every request it sent. The first
+catch came at request 108 untouched and at request 64 with the sign-in path named. The cross-site scripting and SQL
+injection followed within minutes from the same address, which the earlier attacks had left flagged, so both were
+stopped from their first request. After the attacks, the address sent 65 more requests to the server, and 34 were
+stopped.
+
+Of the scan's 96 requests, 80 named the Nmap Scripting Engine in their user agent, and the [catalog of attack
+tools](how-it-works.md#attack-tools-and-scanners) stops those. The other 16 sent no user agent. Twelve of those asked
+for paths on the scanner list, and the 4 let through were plain requests for `/`.
+
+The same capture holds the lab's ordinary browsing that day, judged the same way as in 2018: 40,578 browser requests and
+797 from other clients, to 1,655 sites. Windows Update, the attacker, the attacked server, and the two machines the
+attack infected are left out.
+
+| Client | Requests | Flagged |
+|---|---|---|
+| Browsers | 40,578 | 102 (0.25%) |
+| Other clients | 797 | 0 |
+
+The 102 came from four machines. Sixty-three were on one site, nearly all of them requests for a PHP script in a site
+module that its pages call many times. Two machines sent the site more than 120 requests in a minute, and a script isn't
+a page asset, so the address limit counted each one. Twenty-one were on an advertising host whose image requests
+carried `<script>` in their query strings, and after a few of those the probe limit blocked the machine there. Fourteen
+were requests for a WordPress site's `/wp-admin/admin-ajax.php`, which matches the scanner list's `/wp-admin` until the
+site names it as a route, as the WordPress templates do. The last 4 were ad and analytics requests whose query strings
+looked like probes, from a machine running Firefox 31 from 2014, which the July 2017 cutoffs count as out of date.
+
+## Alderson on the same lab data
+
+[Alderson](https://github.com/divergentlabsxyz/alderson) is an open-source detector that scores each web request with
+learned models and a set of syntax rules. Its 1.0.0 bundle scored the same lab requests in a container with no network,
+in two forms: the full raw request, and the form its docs give for an Envoy filter, which is the request line and the
+first 1,024 bytes of the body with no headers. A request counts as flagged when Alderson returns any of its three alert
+actions (`auto_block`, `incident_page`, or `verify`) at its default thresholds. Oluso ran as in the sections above. The
+floods were cut to their first 5,000 requests for both, so Oluso's flood numbers here are lower than its full-day ones.
+
+| Traffic | Requests | Oluso, untouched / adopter | Alderson, full request |
+|---|---|---|---|
+| 2018 brute force, 22 Feb | 6,900 | 99.0% / 99.3% | 99.9% |
+| 2018 brute force, 23 Feb | 6,244 | 99.4% / 99.8% | 99.98% |
+| 2018 cross-site scripting, both days | 11,174 | 100% / 100% | 100% |
+| 2018 SQL injection, both days | 61 | 100% / 100% | 100% |
+| 2017 brute force | 7,311 | 98.0% / 98.8% | 99.9% |
+| 2017 cross-site scripting | 1,815 | 100% / 100% | 100% |
+| 2017 SQL injection | 21 | 100% / 100% | 100% |
+| 2017 scan from the infected machine | 96 | 95.8% / 95.8% | 96.9% |
+| GoldenEye, first 5,000 | 4,994 | 98.0% | 18.8% |
+| Hulk, first 5,000 | 4,986 | 97.7% | 0% |
+| HOIC, first 5,000 | 4,995 | 76.0% | 75.1% |
+| 2018 browsing, browser requests flagged | 22,518 | 0.06% | 83.1% |
+| 2017 browsing, browser requests flagged | 43,782 | 0.24% | 68.1% |
+
+The 2017 browsing here is a larger set than the one above, because it keeps browsing by the two machines the attack
+infected. In the Envoy form, with no headers, Alderson flags 76.8% of the 2018 browsing and 60.3% of 2017's, and less
+of the floods: 0% of GoldenEye, 3.3% of Hulk, and 0% of HOIC. Its block action, `auto_block`, comes only from its syntax
+rules. In full form those block 49.9% of the 2018 cross-site scripting on 23 February, 49.1% of 2017's, none of either
+year's brute force, and 65.8% of the 2018 browser requests.
+
+Alderson's alert thresholds can be raised. To compare the two at the same cost in false alarms, a cutoff was picked
+after the fact for each of its scores, the one that flags no more of the normal browser requests than Oluso does. Its
+syntax rules alone flag 65.8% of the 2018 browsing and 20.4% of 2017's, so with them on, no cutoff gets there. With them
+off, at its best score, Alderson flags none of any attack set at that cost, except 1 of the 21 SQL injection requests in
+2017.
 
 ## What the numbers don't show
 
@@ -148,3 +381,6 @@ The replay looks each address up on your machine, and the addresses never leave 
 requests of each label came from a network in the rule pack's `datacenter_asns`.
 
 The labels file and the policy for these services stay with their operator, because they contain private routes.
+
+The public lab dataset replays from [scripts/public-datasets](../scripts/public-datasets/README.md), which holds the
+extractor, the scoring scripts, the labels for both years, and a script that makes the 2018 and 2017 rule packs.

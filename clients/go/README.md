@@ -10,7 +10,7 @@ your app that calls the same sidecar shares the same limits.
 ## Install
 
 ```sh
-go get github.com/bluman1/oluso/clients/go@v0.1.0
+go get github.com/bluman1/oluso/clients/go@v0.0.1
 ```
 
 ## Use it

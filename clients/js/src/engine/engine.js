@@ -15,8 +15,8 @@
 //      request, and each limit's counters, in the policy's order. Also the uses left on a pass the request carries,
 //      the attack count (added to when the request's own content earns a verdict, only read when a flag might), and the
 //      client's place on a decoy visitor's address.
-//   2. What the verdict calls for: flags, the attack count when only a flag made the verdict, the pass's use, and the
-//      marks a stopped request leaves (its attempts, and the address for other sites).
+//   2. What the verdict calls for: flags, the attack count when only a flag nobody can pass made the verdict, the
+//      pass's use, and the marks a stopped request leaves (its attempts, and the address for other sites).
 //   3. Only when a write in 2 decides one more: the flag on an address, where the policy's address_flag_verdict is
 //      milder than block and probe_limit was reached, because that flag says how many clients were caught there.
 //
@@ -33,28 +33,37 @@ import { Challenges, PASS_COOKIE } from "./challenge.js";
 import { log } from "./log.js";
 import { CAUGHT_RETENTION, keyDigits, keyValue, severity, VERDICTS } from "./policy.js";
 import {
-  dict, get, has, head, isInt, nfkc, parseQsl, partition, round3, sortedText, str, strip, toInt, utf8,
-  withoutSurrogates
+  dict, get, greatest, has, head, isInt, nfkc, parseQsl, partition, round3, sortedText, str, strip, toInt,
+  unquoteToBytes, utf8, withoutSurrogates
 } from "./py.js";
 import { regex } from "./regex.js";
 import { networkBlock, networkKey } from "./request.js";
 import { Facts, UNKNOWN } from "./rules.js";
 import { bytesOf, randomBytes, runOps, tokenHex, unixTime } from "./runtime-env.js";
 import { concat, sha256Hex } from "./sha256.js";
-import { ATTACK_SIGNALS, CLIENT_SIGNALS, PROBE_SIGNALS, requestSignals, Signal, SignalSet } from "./signals.js";
+import {
+  ATTACK_SIGNALS, cgiScript, CLIENT_SIGNALS, isPageAsset, PROBE_SIGNALS, requestSignals, Signal, SignalSet
+} from "./signals.js";
 import { MemoryStore, PASSABLE } from "../stores/memory.js";
 import { trustTier } from "./trust.js";
 
 const ELSEWHERE = "caught_elsewhere";
 const SHADOW = "|shadow"; // after a site's name: caught there in shadow mode
 const MAX_OBJECTS = 100;
+const MAX_SESSION_NAMES = 8; // cookie names read for one session key; a browser holds one or two
+const MAX_SESSIONS = 8; // sessions counted for a request, or every copy an app could read when those are more
 
 const worst = (a, b) => (severity(a) >= severity(b) ? a : b);
+// How hard a decision stops the request: an enforced stop first, then the worse verdict, then the higher score.
+const effect = (d) => [d.enforced && d.verdict !== "allow", severity(d.verdict), d.score];
 
 const OBJECT_ID = regex(
   String.raw`\d+|[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}|[0-9a-f]{16,}`
   + String.raw`|[a-z]{2,5}_(?=[0-9a-z]*\d)[0-9a-z]{8,}`); // prefixed ids such as cus_n8f2klm9q, which carry a digit
 const FORMAT_SUFFIX = regex(String.raw`\.[a-z]{2,5}$`); // /orders/5.json, which many frameworks serve as /orders/5
+
+/** A cookie's name as PHP reads it: a space, a dot, and a [ become an underscore. */
+const cookieName = (name) => name.toLowerCase().replace(/[ .[]/g, "_");
 
 const isId = (text) => OBJECT_ID.fullmatch(text) !== null;
 
@@ -142,6 +151,9 @@ class Batch {
 
 const counterKey = (site, scope, limit, subject) => `${site}|${scope}|${limit.name}|${subject}`;
 const ipFlag = (site, ip) => `flag|${site}|ip|${networkKey(ip)}`;
+// The flag on an address that a solved challenge lifts. It has its own key, because a store drops a milder flag for a
+// stronger one, and a short flag nobody can pass mustn't end a long one early.
+const ipPassableFlag = (site, ip) => `flag|${site}|ip_passable|${networkKey(ip)}`;
 const networkFlag = (site, block) => `flag|${site}|ip_network|${block}`;
 // With the network, so a block holds the networks a client was caught on, not every user of that browser.
 const clientOnNetworkFlag = (site, action, fp, ip) => `flag|${site}|${action}|fp|${fp}|${networkKey(ip)}`;
@@ -156,6 +168,86 @@ const keyFlag = (site, name, hash) => `flag|${site}|key|${name}|${hash}`;
 // Shared by every site on the store. A host name can't hold @, so this is never one site's own key.
 const caughtElsewhereKey = (ip) => `@every-site|caught|${networkKey(ip)}`;
 const caughtHereKey = (site, ip) => `${site}|caught|${networkKey(ip)}`;
+const strikesKey = (site, ip) => `${site}|strikes|${networkKey(ip)}`;
+// Engines from before the rest was kept may share the store. They write the strikes alone, and read them from the end.
+const STRIKES = /^allow\|(?:since ([0-9]+) outlasted ([0-9]+) )?strikes ([0-9]+)$/;
+/** An address's strikes, the times attacks outlasted a flag, and when either last happened: now, when the record
+ * doesn't say, so nothing counts as having outlasted a flag. */
+const strikesIn = (record, now) => {
+  const found = STRIKES.exec(record ?? "");
+  return found ? [Number(found[3]), Number(found[2] ?? 0), found[1] ? Number(found[1]) : now] : [0, 0, 0];
+};
+
+/** True for a limit that says no more than that many requests came at once, and holds nothing against the address
+ * afterwards: one that counts every request and no distinct values (accounts, targets, and the like), that people
+ * can pass, and that flags nobody else there. An office trips these by chance; it doesn't try many accounts. */
+const onlyBusy = (limit) => limit.passable && limit.outcome === "any" && !limit.confirmed_by && !limit.member
+  && (!limit.flag_ttl || limit.subject === "session");
+
+/** Whether a page asset on this action uses only part of a pass: true when each of the action's own limits that
+ * counts requests counts page assets at a discount too (assets_as_one). An action with a rate limit of its own and
+ * no discount takes asset-looking paths as pages, as a search route takes /search/x.png. A limit that counts distinct
+ * paths or values of every request is such a limit too. Limits that count only failures or missing files say nothing
+ * about it, so files that WordPress plugins load keep the discount. */
+const assetsAreCheap = (action) => action.limits.every((limit) => limit.assets_as_one || limit.outcome !== "any");
+
+/** How long this decision's flags on an address last (the policy's repeat_flags).
+ *
+ * A flag set while none is on the address is a strike, and each strike makes the next flags factor times longer. A
+ * sender that never lets up mustn't do better than one that waits its flag out, so abuse that goes on for longer than
+ * its flag, on new requests alone, lengthens the flag too. How far depends on who else could be behind it:
+ *
+ * - Attacks go on lengthening the sender's own flag, and the one on its address that a solved challenge lifts: once
+ *   more each time they outlast the length the last one gave.
+ * - Real people who share an address can keep a limit tripped all day. So a limit lengthens only a flag they can pass,
+ *   by one step, and that is no strike: it adds nothing to the next flag.
+ * - A flag that stops everyone at an address, with no way past it, goes by the strikes alone. */
+class Repeat {
+  constructor(key, config, record, flagged, now) {
+    const [strikes, outlasted, since] = strikesIn(record, now);
+    const fresh = !flagged || !strikes; // the next flag is a strike
+    const running = fresh ? 0 : now - since; // seconds since the last strike, while a flag is on
+    Object.assign(this, { key, config, now, strikes, outlasted, fresh, running, wrote: false });
+  }
+
+  /** The length of the flag that a tripped limit sets. */
+  limit(batch, { flag_ttl: base, window, passable }) {
+    if (!this.key) return base;
+    this.#strike(batch);
+    if (!passable) return this.#length(base, this.strikes);
+    return this.#length(base, Math.max(this.strikes + this.outlasted,
+      this.running >= Math.max(base, window) ? 2 : 1));
+  }
+
+  /** The lengths of the flags on a sender caught doing what no visitor does: one that stops only the sender, or that
+   * people can pass, and one that stops everyone at the address. window is how far back the count that set the flag
+   * looks. */
+  attack(batch, base, window) {
+    if (!this.key || !base) return [base, base];
+    this.#strike(batch);
+    if (!this.wrote && this.running >= Math.max(this.#length(base, this.strikes + this.outlasted), window)) {
+      this.outlasted++;
+      this.#write(batch);
+    }
+    return [this.#length(base, this.strikes + this.outlasted), this.#length(base, this.strikes)];
+  }
+
+  #strike(batch) {
+    if (!this.fresh || this.wrote) return;
+    this.strikes++;
+    this.#write(batch);
+  }
+
+  #write(batch) {
+    this.wrote = true;
+    batch.add("flag", this.key, this.config.window,
+      `allow|since ${Math.trunc(this.now)} outlasted ${this.outlasted} strikes ${this.strikes}`);
+  }
+
+  #length(base, strikes) {
+    return Math.min(base * this.config.factor ** Math.min(strikes - 1, 64), Math.max(this.config.max_ttl, base));
+  }
+}
 const successKey = (site, outcome, ip) => `${site}|succeeded|${outcome}|${networkKey(ip)}`;
 
 /** The score of a set of signals, and the verdict the action gives it. */
@@ -167,10 +259,10 @@ function judge(signals, config) {
 
 /** [scope, limit] for each limit that counts this request. Global limits are for people. A machine route's caller (a
  * telco gateway, a payment processor) sends everyone's traffic from a few addresses, so only the route's own action
- * limits apply to it. */
+ * limits apply to it, and of those not the ones about what a person can do. */
 function limitsFor(policy, action, kind) {
   return [...(kind === "machine" ? [] : policy.global_limits.map((limit) => ["*", limit])),
-    ...action.limits.map((limit) => [action.name, limit])];
+    ...action.limits.filter((limit) => kind !== "machine" || !limit.people_only).map((limit) => [action.name, limit])];
 }
 
 /** Every limit an outcome confirms, in each scope it counts in. */
@@ -211,15 +303,25 @@ class Who {
 
 /** The flags on an address and on the client there, for a sender caught doing something no visitor does. caught is how
  * many clients have been caught on the address, this one included, when the policy's verdict for addresses is milder
- * than block. */
-function addressFlags(policy, site, req, fp, reason, ttl, caught = 0) {
-  let verdict = policy.address_flag_verdict;
-  // A second client caught on the same address is one sender that changed its user agent, or one box running several
-  // tools, so the address itself is blocked.
-  if (verdict !== "block" && caught >= 2) [verdict, reason] = ["block", `${reason} (${caught} clients on one address)`];
-  // The address alone stands for everyone behind it, so a challenge on it is one a person there can pass.
-  return [["flag", ipFlag(site, req.ip), ttl, `${verdict}|${reason}${verdict === "challenge" ? PASSABLE : ""}`],
-    ["flag", clientFlag(site, req.ip, fp), ttl, `block|${reason}`]];
+ * than block. window is how far back the count that set the flag looks, 0 when one request is enough. An empty fp flags
+ * the address alone, for what everyone there added up to. */
+function addressFlags(policy, site, req, fp, reason, ttl, caught = 0, repeat = null, batch = null, window = 0) {
+  const verdict = policy.address_flag_verdict, flags = [], add = (...flag) => flags.push(["flag", ...flag]);
+  const [long, short] = repeat ? repeat.attack(batch, ttl, window) : [ttl, ttl];
+  if (verdict !== "block" && caught >= 2) {
+    // A second client caught on the same address is one sender that changed its user agent, or one box running several
+    // tools, so the address itself is blocked. Neighbors can't pass that, so it stays short.
+    add(ipFlag(site, req.ip), short, `block|${reason} (${caught} clients on one address)`);
+  }
+  if (verdict === "challenge") {
+    // The address alone stands for everyone behind it, so a challenge on it is one a person there can pass.
+    add(ipPassableFlag(site, req.ip), long, `challenge|${reason}${PASSABLE}`);
+  } else if (caught < 2) {
+    // A policy that blocks an address says that nobody shares it. A hold makes no such claim.
+    add(ipFlag(site, req.ip), verdict === "block" ? long : short, `${verdict}|${reason}`);
+  }
+  if (fp) add(clientFlag(site, req.ip, fp), long, `block|${reason}`);
+  return flags;
 }
 
 export class Engine {
@@ -251,7 +353,9 @@ export class Engine {
     if (policy) this.policy = policy;
   }
 
-  #salted(text) { return sha256Hex(concat(this.target_salt, utf8(withoutSurrogates(text)))).slice(0, 20); }
+  #salted(text, bytes = new Uint8Array()) {
+    return sha256Hex(concat(concat(this.target_salt, utf8(withoutSurrogates(text))), bytes)).slice(0, 20);
+  }
 
   // NFKC first, as Django does for usernames, so a full-width ａ counts as a.
   #targetHash(site, target) { return this.#salted(`${site}\n${strip(nfkc(target)).toLowerCase()}`); }
@@ -280,22 +384,39 @@ export class Engine {
 
   /** Salted hashes of every session the request sends: each value of each of the policy's session_keys, as a cookie or
    * a header. A cookie sent twice, or a junk cookie beside a bearer token, can't hide the real one, because frameworks
-   * disagree on which value wins. The values an app reads (the last cookie, as Django does, and the header) are hashed
-   * first, so junk copies in front can't push them past the cap. Session values themselves are never stored. */
+   * disagree on which value wins. The values an app reads (the last copy of a cookie, as Django does, the first, as PHP
+   * does, and the header) all count, and copies between them only up to MAX_SESSIONS. A key that ends in * is every
+   * cookie whose name starts with the rest of it. A cookie counts under every spelling that PHP reads as the same one:
+   * a dot for an underscore in its name, or %61 for an a in its value. Session values themselves are never stored.
+   *
+   * Second, the key that more than MAX_SESSION_NAMES cookie names match, or "": which one the app reads is then past
+   * telling, so the request gets session_padding. */
   #sessionHashes(policy, req, site) {
-    const read = [], rest = [];
+    const cookies = req.cookies().map(([key, value]) => [key, cookieName(key), value]);
+    const last = [], first = [], rest = []; // the key, the value, and whether it came in a cookie
+    let padded = "";
     for (const name of policy.session_keys) {
-      const cookies = req.cookies(name).map(([, value]) => [name, value]);
-      read.push(...cookies.slice(-1));
-      if (req.header(name)) read.push([name, req.header(name)]);
-      rest.push(...cookies.slice(0, -1));
+      const start = name.endsWith("*") ? cookieName(name.slice(0, -1)) : "", wanted = cookieName(name);
+      const copies = new Map(); // by the name as sent, since apps other than PHP read only one spelling
+      for (const [sent, known, value] of cookies) {
+        if (!value || !(start ? known.startsWith(start) : known === wanted)) continue;
+        if (copies.has(sent)) copies.get(sent).push(value); else copies.set(sent, [value]);
+      }
+      if (copies.size > MAX_SESSION_NAMES) padded ||= name;
+      const kept = [...copies.values()].slice(0, MAX_SESSION_NAMES);
+      last.push(...kept.map((values) => [name, values.at(-1), true]), [name, req.header(name), false]);
+      first.push(...kept.map((values) => [name, values[0], true]));
+      rest.push(...kept.flatMap((values) => values.map((value) => [name, value, true])));
     }
-    const hashes = new Set();
-    for (const [name, value] of [...read, ...rest]) {
+    const read = [...last, ...first], hashes = new Set();
+    for (const [number, [name, value, cookie]] of [...read, ...rest].entries()) {
+      if (number >= read.length && hashes.size >= MAX_SESSIONS) break;
       // Caddy and others log a redacted Cookie or Authorization
-      if (value && value.toUpperCase() !== "REDACTED") hashes.add(this.#salted(`${site}\nsession\n${name}\n${value}`));
+      if (!value || value.toUpperCase() === "REDACTED") continue;
+      const start = `${site}\nsession\n${name}\n`;
+      hashes.add(cookie ? this.#salted(start, unquoteToBytes(value)) : this.#salted(start + value));
     }
-    return [...hashes].slice(0, 8);
+    return [[...hashes], padded];
   }
 
   /** A signal for each of the rule pack's custom rules that fires. A shadow rule's weighs nothing, whatever the policy
@@ -320,11 +441,16 @@ export class Engine {
     return found;
   }
 
-  /** True when the decision depends on who is signed in: the action has a trust floor or a limit that spares trusted
-   * accounts, or a custom rule on trust would fire or not depending on the account. */
+  /** True when the decision depends on who is signed in, on any route the request reaches: the action has a trust
+   * floor or a limit that spares trusted accounts, or a custom rule on trust would fire or not depending on the
+   * account. */
   needsAccount(req) {
+    return this.policy.readings(req).some((route) => this.#needsAccountOn(req, route));
+  }
+
+  #needsAccountOn(req, route) {
     const { policy } = this, rules = this.rulepack.rules.filter((rule) => rule.fields.has("trust"));
-    const route = policy.routeFor(req), config = policy.action(route.action);
+    const config = policy.action(route.action);
     if (limitsFor(policy, config, route.kind).some(([, limit]) => limit.spare?.min_trust)) return true;
     if (config.min_trust || !rules.length) return Boolean(config.min_trust);
     // The keys aren't known here either, so a rule that needs both counts as one that needs the account.
@@ -335,19 +461,39 @@ export class Engine {
   // Decide
 
   /** keys holds what the app names for this request, by the names in the policy's keys: a card's fingerprint, a phone
-   * number, an API key, a code. Names the policy doesn't declare are ignored. */
+   * number, an API key, a code. Names the policy doesn't declare are ignored.
+   *
+   * A POST whose X-HTTP-Method-Override names GET or HEAD can reach two routes (see Policy.readings). It's judged under
+   * each, so each route's limits count and its checks apply, and the stricter decision is the one returned. Of equals,
+   * the POST's own route's. */
   async decide(req, { action = null, target = null, account = null, keys = null } = {}) {
-    const { policy, rulepack: rp, store } = this, site = policy.site(req), now = this.clock();
+    const { policy, rulepack: rp } = this, site = policy.site(req), now = this.clock();
     if (policy.isTrusted(req.ip)) {
       return new Decision({ reference: this.#reference(), enforced: policy.mode === "enforce", route: "trusted",
         action: action || "default", kind: "trusted", policy: policy.version, rulepack: rp.label,
         rulepack_digest: rp.digest, ts: now, notes: ["trusted network"] });
     }
-    const route = policy.routeFor(req), actionName = action || route.action, config = policy.action(actionName);
+    const made = [];
+    for (const route of policy.readings(req)) {
+      made.push(await this.#decideOn(req, route, { action, target, account, keys }, site, now));
+    }
+    const decision = greatest(made, effect);
+    if (made.length > 1) {
+      decision.notes.push(`X-HTTP-Method-Override: ${req.method_override}, also judged on ${made[1].route}`);
+    }
+    if (this.sink && (decision.verdict !== "allow" || decision.shadow_rules.length)) {
+      await this.sink(decision.event(req));
+    }
+    return decision;
+  }
+
+  async #decideOn(req, route, { action, target, account, keys }, site, now) {
+    const { policy, rulepack: rp, store } = this;
+    const actionName = action || route.action, config = policy.action(actionName);
     const enforced = (route.mode || policy.mode) === "enforce", human = route.kind !== "machine";
     const fp = fingerprint(req), block = req.ip ? networkBlock(req.ip, ...policy.network_prefixes) : "";
     const targetHash = target ? this.#targetHash(site, target) : "";
-    const sessions = this.#sessionHashes(policy, req, site);
+    const [sessions, padded] = this.#sessionHashes(policy, req, site);
     const [keyValues, keyHashes, unreadable] = this.#keys(policy, site, keys);
     const who = new Who({ req, fp, block, sessions, target_hash: targetHash, keys: keyHashes });
     const tier = account ? trustTier(account, rp) : null;
@@ -355,7 +501,7 @@ export class Engine {
     // What the request alone says. The first two signals that need the store are added once it has answered, in the
     // places Python adds them, so the order of the reasons is the same.
     const own = requestSignals(req, rp, { weights: config.weights, disabled: config.disabled, kind: route.kind,
-      forbidden_fields: config.forbidden_fields, route_prefix: route.canonical_prefix,
+      forbidden_fields: config.forbidden_fields, route_prefix: route.declared(req),
       fetches_urls: config.fetches_urls });
     const notes = [], first = [], then = [], failed = [];
     if (human) {
@@ -366,6 +512,9 @@ export class Engine {
     }
     if (route.path_prefix && !route.matchesLiterally(req)) {
       then.push(["path_variant", `reached ${route.name} through another spelling of its path`]);
+    }
+    if (padded) {
+      then.push(["session_padding", `more than ${MAX_SESSION_NAMES} cookies match the session key ${padded}`]);
     }
     if (route.decoy) then.push(["decoy", `requested the decoy route ${route.name}, which no real user visits`]);
     if (!human && !route.sourceAllowed(req.ip, req.asn)) {
@@ -396,13 +545,18 @@ export class Engine {
     const shared = human && req.ip ? policy.caught_elsewhere : null;
     const caughtOn = shared && !config.disabled.includes(ELSEWHERE)
       ? one.add("names", caughtElsewhereKey(req.ip), shared.ttl) : null;
-    const flagKeys = req.ip ? [ipFlag(site, req.ip), clientFlag(site, req.ip, fp)] : [];
+    const flagKeys = req.ip
+      ? [ipFlag(site, req.ip), ipPassableFlag(site, req.ip), clientFlag(site, req.ip, fp)] : [];
+    const onAddress = new Set(req.ip ? [...flagKeys, clientOnNetworkFlag(site, actionName, fp, req.ip)] : []);
     const blockFlag = block && human ? networkFlag(site, block) : null;
     if (blockFlag) flagKeys.push(blockFlag);
     flagKeys.push(clientOnNetworkFlag(site, actionName, fp, req.ip), clientAnywhereFlag(site, actionName, fp),
       ...sessions.map((session) => sessionFlag(site, session)),
       ...Object.entries(keyHashes).map(([name, hash]) => keyFlag(site, name, hash)));
     const flags = flagKeys.map((key) => [key, one.add("reason", key)]);
+    // The strikes ride along with the flags, so knowing them costs no extra trip to the store.
+    const strikes = req.ip && policy.repeat_flags.factor > 1 ? strikesKey(site, req.ip) : "";
+    const strikesRead = strikes ? one.add("reason", strikes) : null;
     const attempts = []; // confirmed_by counters, marked stopped if Oluso stops the request
     const limits = this.#countLimits(one, policy, config, route.kind, who, site, tier, attempts);
     const mildAddress = policy.address_flag_verdict !== "block";
@@ -410,9 +564,12 @@ export class Engine {
       ? one.add("add", caughtHereKey(site, req.ip), fp, policy.decoy_flag_ttl) : null;
     // A sender stopped for what its requests carry, again and again, is trying variants until one passes. After
     // probe_limit of them in probe_window, its address and sessions stay blocked for probe_flag_ttl, so the variant
-    // that finally slips past the checks is blocked too. Machine routes are left out: their callers carry everyone's
-    // traffic.
-    const attack = policy.probe_limit && human && own.some((s) => ATTACK_SIGNALS.has(s.key));
+    // that finally slips past the checks is blocked too. Test strings in a URL that each stay under the challenge line
+    // add up the same way after url_probe_limit of them; bodies don't count there, because an editor saving a page
+    // with HTML in it sends them. Machine routes are left out: their callers carry everyone's traffic.
+    const carries = human && own.some((s) => ATTACK_SIGNALS.has(s.key));
+    const attack = policy.probe_limit && carries;
+    const urlProbes = policy.url_probe_limit && carries && (req.method === "GET" || req.method === "HEAD");
     const flagWeight = toInt(get(config.weights, "flagged_actor", 0));
     const stoppedAlone = attack && flagWeight >= 0 && judge(gather([], []), config)[1] !== "allow";
     const probes = !attack ? [] : [...who.values("ip").map((subject) => ["ip", subject]),
@@ -420,9 +577,13 @@ export class Engine {
       const key = `${site}|probes|${kind}|${subject}`;
       return { kind, subject, key, count: one.add(stoppedAlone ? "hit" : "count", key, policy.probe_window) };
     });
-    const passes = this.challenges ? this.challenges.passes(req, site, policy.challenge, now)
-      .map((pass) => ({ ...pass, uses: one.add("count", pass.key, pass.window) })) : [];
+    const passes = this.challenges ? this.challenges.passes(req, site, policy.challenge, now,
+      isPageAsset(req) && assetsAreCheap(config))
+      .map((pass) => ({ ...pass, spent: one.add("count", pass.key, pass.window),
+        beside: one.add("count", pass.other, pass.window) })) : [];
     await one.run(store, now);
+    const repeat = new Repeat(strikes, policy.repeat_flags, strikesRead?.(),
+      flags.some(([key, reason]) => onAddress.has(key) && Boolean(reason())), now);
 
     // The other sites that caught this address lately. One in shadow mode only counts for others in shadow mode, so
     // trying a policy out on one site stops nobody on another.
@@ -433,7 +594,8 @@ export class Engine {
     // trust. What a request carries, the address flag, the network block's flag, and the client-wide flag stay
     // passable.
     let floor = "allow", firm = "allow", ownFloor = "allow";
-    let ownFlagged = false; // a flag on this address, its client, or its sessions, not only on its network block
+    let ownFlagged = false; // a flag that counts toward what this site holds against the address: see here below
+    const sessionFlags = new Set(sessions.map((session) => sessionFlag(site, session)));
     const flagged = [];
     for (const [key, reason] of flags) {
       const value = reason();
@@ -442,10 +604,11 @@ export class Engine {
       const passable = name.endsWith(PASSABLE);
       if (passable) name = name.slice(0, -PASSABLE.length);
       flagged.push(["flagged_actor", `flagged earlier by ${name}`]);
-      ownFlagged ||= key !== blockFlag;
+      const holds = key !== blockFlag && !(passable && sessionFlags.has(key));
+      ownFlagged ||= holds;
       if (!VERDICTS.includes(verdict)) continue;
       floor = worst(floor, verdict);
-      if (key !== blockFlag) ownFloor = worst(ownFloor, verdict);
+      if (holds) ownFloor = worst(ownFloor, verdict);
       if (!passable) firm = worst(firm, verdict);
     }
     const signals = gather(elsewhere.length
@@ -456,12 +619,16 @@ export class Engine {
     // What this site itself holds against the address. Only that marks it as caught here, so two sites can't keep an
     // address caught by pointing at each other. A limit with spare and a trust floor stay out of it too: they stop
     // people for being new, which is nothing for other sites to act on. So do the network block's limit and its flag,
-    // which say the neighborhood looks bad when real people share it, and signals about how the client looks, which
-    // every site checks for itself.
+    // which say the neighborhood looks bad when real people share it, a limit that only says the address is busy (see
+    // onlyBusy) and the flag it leaves on a session, and signals about how the client looks, which every site checks
+    // for itself.
     const local = signals.filter((s) => s.key !== ELSEWHERE);
-    const contentVerdict = elsewhere.length ? judge(local, config)[1] : verdict;
     let here = worst(judge(local.filter((s) => !CLIENT_SIGNALS.has(s.key) && (ownFlagged || s.key !== "flagged_actor")),
       config)[1], ownFloor);
+    // What the request says for itself, for the probe count below. A flag that a solved challenge lifts can be there
+    // for what a neighbor did, so its weight mustn't turn an editor's allowed saves into probes. So far, firm holds
+    // only the flags that none lifts.
+    const contentVerdict = judge(local.filter((s) => firm !== "allow" || s.key !== "flagged_actor"), config)[1];
     verdict = worst(verdict, floor);
     if (elsewhere.length) {
       verdict = worst(verdict, shared.verdict);
@@ -472,22 +639,25 @@ export class Engine {
     const two = new Batch(), three = new Batch(), tripped = [];
     for (const { limit, subject, over } of limits) {
       if (!over()) continue;
-      if (!limit.spare && limit.subject !== "ip_network") here = worst(here, limit.verdict);
+      if (!limit.spare && limit.subject !== "ip_network" && !onlyBusy(limit)) here = worst(here, limit.verdict);
       if (!tripped.includes(limit.name)) tripped.push(limit.name);
       verdict = worst(verdict, limit.verdict);
       if (!limit.passable) firm = worst(firm, limit.verdict);
-      if (limit.flag_ttl) two.ops.push(...this.#limitFlags(policy, site, actionName, who, limit, subject));
+      if (limit.flag_ttl) two.ops.push(...this.#limitFlags(policy, site, actionName, who, limit, subject, repeat, two));
     }
     if (route.decoy) {
       const reason = `decoy ${route.name}`, ttl = policy.decoy_flag_ttl;
-      if (req.ip) two.ops.push(...addressFlags(policy, site, req, fp, reason, ttl, decoyCaught?.()));
+      if (req.ip) two.ops.push(...addressFlags(policy, site, req, fp, reason, ttl, decoyCaught?.(), repeat, two));
       for (const session of sessions) two.add("flag", sessionFlag(site, session), ttl, `block|${reason}`);
     }
 
     const flagProbe = ({ kind, subject }, batch, caught) => {
       const ttl = policy.probe_flag_ttl;
-      if (kind === "ip") batch.ops.push(...addressFlags(policy, site, req, fp, "probe-limit", ttl, caught));
-      else batch.add("flag", sessionFlag(site, subject), ttl, "block|probe-limit");
+      if (kind !== "ip") batch.add("flag", sessionFlag(site, subject), ttl, "block|probe-limit");
+      else {
+        batch.ops.push(...addressFlags(policy, site, req, fp, "probe-limit", ttl, caught, repeat, batch,
+          policy.probe_window));
+      }
     };
     const late = []; // what batch 3 adds once batch 2 has answered
     if (attack && contentVerdict !== "allow") {
@@ -513,6 +683,20 @@ export class Engine {
         }
       }
     }
+    if (urlProbes && contentVerdict === "allow") {
+      const subjects = [...who.values("ip").map((s) => ["ip", s]), ...sessions.map((s) => ["session", s])];
+      for (const [kind, subject] of subjects) {
+        const made = two.add("hit", `${site}|url-probes|${kind}|${subject}`, policy.probe_window);
+        const counts = kind === "ip" && mildAddress; // this flag says how many clients were caught
+        const names = counts ? two.add("names", caughtHereKey(site, req.ip), policy.probe_flag_ttl) : null;
+        late.push(() => {
+          if (made() < policy.url_probe_limit) return;
+          if (!tripped.includes("probe-limit")) tripped.push("probe-limit");
+          if (counts) three.add("add", caughtHereKey(site, req.ip), fp, policy.probe_flag_ttl);
+          flagProbe({ kind, subject }, three, counts ? new Set([...names(), fp]).size : 0);
+        });
+      }
+    }
 
     let trust = tier;
     if (account || config.min_trust) {
@@ -529,10 +713,10 @@ export class Engine {
     let passable = verdict === "challenge" && firm === "allow" && this.challenges !== null, use = null;
     if (passable) {
       const most = policy.challenge.max_uses, used = new Map();
-      for (const { key, window, uses } of passes) {
-        used.set(key, (used.get(key) ?? uses()) + 1);
-        const made = two.add("hit", key, window);
-        if (used.get(key) <= most) { use = () => made() <= most; break; }
+      for (const { key, other, window, uses, spent, beside } of passes) {
+        used.set(key, (used.get(key) ?? spent()) + 1);
+        const made = two.add("hit", key, window), others = two.add("count", other, window);
+        if (uses(used.get(key), beside()) <= most) { use = () => uses(made(), others()) <= most; break; }
       }
     } else if (verdict === "challenge" && this.challenges && req.cookies(PASS_COOKIE).length) {
       notes.push("carries a pass, which this challenge doesn't take");
@@ -562,7 +746,6 @@ export class Engine {
       rulepack_digest: rp.digest, fingerprint: fp, target_hash: targetHash, ts: now, notes, passable,
       key_hashes: keyHashes,
       shadow_rules: rp.rules.filter((r) => r.shadow && custom.some((s) => s.key === r.id)).map((r) => r.id) });
-    if (this.sink && (verdict !== "allow" || decision.shadow_rules.length)) await this.sink(decision.event(req));
     return decision;
   }
 
@@ -581,7 +764,7 @@ export class Engine {
       if (!subjects.length) continue;
       const counts = subjects.map((subject) => {
         const key = counterKey(site, scope, limit, subject);
-        const reached = limit.outcome === "any" ? this.#countAttempt(batch, limit, key, members, attempts)
+        const reached = limit.outcome === "any" ? this.#countAttempt(batch, limit, key, members, attempts, who.req)
           : this.#readOutcomes(batch, limit, key);
         const spread = limit.min_distinct ? batch.add("members", `${key}|spread`, limit.window) : null;
         return { subject, over: () => reached() && (!spread || spread() >= limit.min_distinct) };
@@ -593,7 +776,7 @@ export class Engine {
   }
 
   /** Counts this attempt. The function it returns says whether that put the count over the limit. */
-  #countAttempt(batch, limit, key, members, attempts) {
+  #countAttempt(batch, limit, key, members, attempts, req) {
     const { window, max } = limit;
     if (limit.min_distinct) for (const member of members) batch.add("add", `${key}|spread`, member, window);
     let count;
@@ -606,6 +789,13 @@ export class Engine {
       const made = batch.add("hit", key, window), stopped = batch.add("count", `${key}|stopped`, window);
       attempts.push({ key, window });
       count = () => Math.max(1, made() - stopped());
+    } else if (limit.assets_as_one) {
+      // Every assets_as_one page assets, or part of that many, count as one request. Assets have a counter of their own
+      // beside the limit's.
+      const asset = isPageAsset(req), assetKey = `${key}|assets`;
+      const others = batch.add(asset ? "count" : "hit", key, window);
+      const assets = batch.add(asset ? "hit" : "count", assetKey, window);
+      count = () => others() + Math.ceil(assets() / limit.assets_as_one);
     } else count = batch.add("hit", key, window);
     if (limit.confirmed_by) {
       const confirmed = batch.add("count", `${key}|confirmed`, window);
@@ -649,15 +839,17 @@ export class Engine {
   }
 
   /** The flags a tripped limit sets on the subject it counted. */
-  #limitFlags(policy, site, action, { req, fp }, limit, subject) {
-    const { name, verdict, flag_ttl: ttl } = limit, value = `${verdict}|${name}${limit.passable ? PASSABLE : ""}`;
+  #limitFlags(policy, site, action, { req, fp }, limit, subject, repeat, batch) {
+    const { name, verdict, passable, flag_ttl: ttl } = limit;
+    const value = `${verdict}|${name}${passable ? PASSABLE : ""}`;
     switch (limit.subject) {
-      case "ip": return [["flag", ipFlag(site, req.ip), ttl, value]];
+      case "ip":
+        return [["flag", (passable ? ipPassableFlag : ipFlag)(site, req.ip), repeat.limit(batch, limit), value]];
       // Real people share a block with whoever tripped this, so its flag is one they can pass.
       case "ip_network": return [["flag", networkFlag(site, subject), ttl, `challenge|${name}${PASSABLE}`]];
       case "fingerprint": {
         const mild = severity(verdict) > severity("challenge") ? "challenge" : verdict;
-        return [["flag", clientOnNetworkFlag(site, action, fp, req.ip), ttl, value],
+        return [["flag", clientOnNetworkFlag(site, action, fp, req.ip), repeat.limit(batch, limit), value],
           ["flag", clientAnywhereFlag(site, action, fp), ttl,
             `${mild}|${name}${mild === "challenge" ? PASSABLE : ""}`]];
       }
@@ -700,7 +892,8 @@ export class Engine {
    * An outcome that a limit's confirmed_by names confirms that limit's attempts by the same subject, on every action.
    *
    * An injection probe that the app answers with a server error found a weak spot, so its sender is flagged for the
-   * policy's probe_flag_ttl. */
+   * policy's probe_flag_ttl. So is a sender that asks for more than probe_limit different scripts in /cgi-bin/ that the
+   * app doesn't have (see #countGuess). */
   async recordOutcome(req, decision, status, { outcome = null, keys = null } = {}) {
     const { policy, store } = this;
     if (outcome !== null && !policy.outcome_names.includes(outcome)) {
@@ -720,7 +913,7 @@ export class Engine {
     } else if (failures.has(status)) outcome = "failure";
     else if (policy.not_found_statuses.has(status)) outcome = "not_found";
     else outcome = status >= 500 ? "error" : "other";
-    const now = this.clock(), sessions = this.#sessionHashes(policy, req, site);
+    const now = this.clock(), [sessions] = this.#sessionHashes(policy, req, site);
     const one = new Batch(), two = new Batch();
 
     let caught = null;
@@ -733,6 +926,10 @@ export class Engine {
       } else if (req.ip) one.ops.push(...addressFlags(policy, site, req, fp, "error-probe", ttl));
       for (const session of sessions) one.add("flag", sessionFlag(site, session), ttl, "block|error-probe");
     }
+    // Some servers answer 403, and not 404, for a script they don't have.
+    const flagGuess = policy.probe_limit && policy.probe_flag_ttl && decision.kind !== "machine"
+      && (outcome === "not_found" || status === 403) && decision.signals.some((s) => s.key === "cgi_path")
+      ? this.#countGuess(one, two, site, req, fp, sessions) : null;
     if (succeeded && req.ip && decision.kind !== "machine") {
       for (const [name, window] of Object.entries(policy.success_windows)) {
         if (name === "success" || name === named) one.add("add", successKey(site, name, req.ip), "1", window);
@@ -767,9 +964,37 @@ export class Engine {
       }
     }
     await one.run(store, now);
-    if (caught) {
-      two.ops.push(...addressFlags(policy, site, req, fp, "error-probe", policy.probe_flag_ttl, caught()));
-      await two.run(store, now);
-    }
+    if (caught) two.ops.push(...addressFlags(policy, site, req, fp, "error-probe", policy.probe_flag_ttl, caught()));
+    flagGuess?.();
+    await two.run(store, now);
+  }
+
+  /** Counts a script in /cgi-bin/ that the app doesn't have, in the batch one. A sender that asks for more than
+   * probe_limit of them in probe_window is guessing names. Scripts that answer never count, so an old site can have any
+   * number, and one name counts once. A client is flagged for its own guesses. What everyone at its address asked for
+   * flags the address alone, so a visitor who follows one dead link isn't taken for a neighbor who guesses. Returns
+   * what adds the flags to the batch two, once one has run. */
+  #countGuess(one, two, site, req, fp, sessions) {
+    const { policy } = this, ttl = policy.probe_flag_ttl, name = this.#targetHash(site, cgiScript(req));
+    const guessing = (kind, subject) => {
+      const made = one.add("add", `${site}|cgi-names|${kind}|${subject}`, name, policy.probe_window);
+      return () => made() > policy.probe_limit;
+    };
+    const network = req.ip ? networkKey(req.ip) : "";
+    const everyone = network ? guessing("ip", network) : null;
+    const alone = network ? guessing("client", `${network}|${fp}`) : null;
+    const mild = network && policy.address_flag_verdict !== "block"; // this flag says how many clients were caught
+    const names = mild ? one.add("names", caughtHereKey(site, req.ip), ttl) : null;
+    const known = sessions.map((session) => [session, guessing("session", session)]);
+    return () => {
+      if (everyone?.()) {
+        const own = alone(), caught = mild && own ? new Set([...names(), fp]).size : 0;
+        if (caught) two.add("add", caughtHereKey(site, req.ip), fp, ttl);
+        two.ops.push(...addressFlags(policy, site, req, own ? fp : "", "probe-limit", ttl, caught));
+      }
+      for (const [session, over] of known) {
+        if (over()) two.add("flag", sessionFlag(site, session), ttl, "block|probe-limit");
+      }
+    };
   }
 }

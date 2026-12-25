@@ -1,5 +1,5 @@
 // The request Oluso judges, independent of platform.
-import { parse } from "./body.js";
+import { everyName, parse } from "./body.js";
 import { parseAddress, parseNetwork } from "./ipaddress.js";
 import { after, before, decodeUtf8, partition, str, strip, stripEnd, unquote, withoutSurrogates } from "./py.js";
 
@@ -30,15 +30,20 @@ export function splitTarget(target) {
   return [path, query, Boolean(hash)];
 }
 
-/** The path's segments as a lenient server reads them, before dot segments are resolved. */
-function decodedSegments(path) {
+/** The path decoded until it stops changing, up to three times (see canonicalPath). */
+export function decodedPath(path) {
   path = path || "";
   for (let i = 0; i < 3; i++) {
     const decoded = unquote(path);
     if (decoded === path) break;
     path = decoded;
   }
-  return path.replaceAll("\\", "/").toLowerCase().split("/").map((segment) => before(segment, ";"));
+  return path;
+}
+
+/** The path's segments as a lenient server reads them, before dot segments are resolved. */
+function decodedSegments(path) {
+  return decodedPath(path).replaceAll("\\", "/").toLowerCase().split("/").map((segment) => before(segment, ";"));
 }
 
 /** True when . or .. is a whole segment once every separator is decoded, as in /orders/..%2fadmin. */
@@ -121,6 +126,7 @@ export class Request {
   #canonical;
   #segment;
   #parsed;
+  #names;
 
   /** headers has lowercase names. Request.build takes them as they came.
    *
@@ -189,4 +195,10 @@ export class Request {
 
   /** The query and body as the app would parse them. See body.js. */
   get parsed() { return this.#parsed ??= parse(this); }
+
+  /** Every field name in the query and body, however padded, with a [ between names. See body.js. */
+  get every_name() {
+    const whole = () => this.parsed.complete && !this.body.includes("\0");
+    return this.#names ??= whole() ? this.parsed.names.join("[") : everyName(this);
+  }
 }

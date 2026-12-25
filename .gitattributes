@@ -1,0 +1,2 @@
+# This log keeps the Windows line endings a log saved there has, so the dashboard tests read them.
+tests/dashboard/logs/docker.log -text

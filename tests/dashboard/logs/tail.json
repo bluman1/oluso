@@ -1,0 +1,176 @@
+{
+    "outcome": "ok",
+    "scriptName": "shop",
+    "logs": [
+        {
+            "message": [
+                "oluso {\"ts\":1766470800.123,\"reference\":\"r00017\",\"host\":\"worker.example.dev\",\"method\":\"POST\",\"path\":\"/checkout/pay\",\"ip\":\"203.0.113.12\",\"country\":\"BR\",\"asn\":64501,\"route\":\"checkout\",\"action\":\"checkout\",\"verdict\":\"hold\",\"enforced\":false,\"score\":70,\"signals\":[\"datacenter\"],\"limits\":[\"checkout-cards-per-session\",\"checkout-session-declines\"],\"trust\":null,\"fingerprint\":\"fp03\",\"policy\":\"store-2\",\"rulepack\":\"generic-2026.12\",\"rulepack_digest\":\"0123456789ab\",\"passable\":false}"
+            ],
+            "level": "warn",
+            "timestamp": 1
+        },
+        {
+            "message": [
+                "fetched",
+                200
+            ],
+            "level": "log",
+            "timestamp": 2
+        }
+    ],
+    "eventTimestamp": 1
+}
+{
+    "outcome": "ok",
+    "scriptName": "shop",
+    "logs": [
+        {
+            "message": [
+                "oluso {\"ts\":1766471400.123,\"reference\":\"r00018\",\"host\":\"worker.example.dev\",\"method\":\"POST\",\"path\":\"/checkout/pay\",\"ip\":\"203.0.113.13\",\"country\":\"BR\",\"asn\":64501,\"route\":\"checkout\",\"action\":\"checkout\",\"verdict\":\"hold\",\"enforced\":false,\"score\":70,\"signals\":[\"datacenter\"],\"limits\":[\"checkout-cards-per-session\",\"checkout-session-declines\"],\"trust\":null,\"fingerprint\":\"fp04\",\"policy\":\"store-2\",\"rulepack\":\"generic-2026.12\",\"rulepack_digest\":\"0123456789ab\",\"passable\":false}"
+            ],
+            "level": "warn",
+            "timestamp": 1
+        },
+        {
+            "message": [
+                "fetched",
+                200
+            ],
+            "level": "log",
+            "timestamp": 2
+        }
+    ],
+    "eventTimestamp": 1
+}
+{
+    "outcome": "ok",
+    "scriptName": "shop",
+    "logs": [
+        {
+            "message": [
+                "oluso {\"ts\":1766472000.123,\"reference\":\"r00019\",\"host\":\"worker.example.dev\",\"method\":\"POST\",\"path\":\"/checkout/pay\",\"ip\":\"203.0.113.14\",\"country\":\"BR\",\"asn\":64501,\"route\":\"checkout\",\"action\":\"checkout\",\"verdict\":\"hold\",\"enforced\":false,\"score\":70,\"signals\":[\"datacenter\"],\"limits\":[\"checkout-cards-per-session\",\"checkout-session-declines\"],\"trust\":null,\"fingerprint\":\"fp05\",\"policy\":\"store-2\",\"rulepack\":\"generic-2026.12\",\"rulepack_digest\":\"0123456789ab\",\"passable\":false}"
+            ],
+            "level": "warn",
+            "timestamp": 1
+        },
+        {
+            "message": [
+                "fetched",
+                200
+            ],
+            "level": "log",
+            "timestamp": 2
+        }
+    ],
+    "eventTimestamp": 1
+}
+{
+    "outcome": "ok",
+    "scriptName": "shop",
+    "logs": [
+        {
+            "message": [
+                "oluso {\"ts\":1766472600.123,\"reference\":\"r00020\",\"host\":\"worker.example.dev\",\"method\":\"POST\",\"path\":\"/checkout/pay\",\"ip\":\"203.0.113.15\",\"country\":\"BR\",\"asn\":64501,\"route\":\"checkout\",\"action\":\"checkout\",\"verdict\":\"hold\",\"enforced\":false,\"score\":70,\"signals\":[\"datacenter\"],\"limits\":[\"checkout-cards-per-session\",\"checkout-session-declines\"],\"trust\":null,\"fingerprint\":\"fp06\",\"policy\":\"store-2\",\"rulepack\":\"generic-2026.12\",\"rulepack_digest\":\"0123456789ab\",\"passable\":false}"
+            ],
+            "level": "warn",
+            "timestamp": 1
+        },
+        {
+            "message": [
+                "fetched",
+                200
+            ],
+            "level": "log",
+            "timestamp": 2
+        }
+    ],
+    "eventTimestamp": 1
+}
+{
+    "outcome": "ok",
+    "scriptName": "shop",
+    "logs": [
+        {
+            "message": [
+                "oluso {\"ts\":1766541600.123,\"reference\":\"r00021\",\"host\":\"worker.example.dev\",\"method\":\"GET\",\"path\":\"/.env\",\"ip\":\"2001:db8::5\",\"country\":\"US\",\"asn\":64502,\"route\":null,\"action\":\"default\",\"verdict\":\"block\",\"enforced\":true,\"score\":100,\"signals\":[\"scanner_path\",\"ua_attack_tool\"],\"limits\":[],\"trust\":null,\"fingerprint\":\"fp00\",\"policy\":\"store-2\",\"rulepack\":\"generic-2026.12\",\"rulepack_digest\":\"0123456789ab\",\"passable\":false}"
+            ],
+            "level": "warn",
+            "timestamp": 1
+        },
+        {
+            "message": [
+                "fetched",
+                200
+            ],
+            "level": "log",
+            "timestamp": 2
+        }
+    ],
+    "eventTimestamp": 1
+}
+{
+    "outcome": "ok",
+    "scriptName": "shop",
+    "logs": [
+        {
+            "message": [
+                "oluso {\"ts\":1766541690.123,\"reference\":\"r00022\",\"host\":\"worker.example.dev\",\"method\":\"GET\",\"path\":\"/wp-admin/setup.php\",\"ip\":\"2001:db8::5\",\"country\":\"US\",\"asn\":64502,\"route\":null,\"action\":\"default\",\"verdict\":\"block\",\"enforced\":true,\"score\":100,\"signals\":[\"scanner_path\",\"ua_attack_tool\"],\"limits\":[],\"trust\":null,\"fingerprint\":\"fp01\",\"policy\":\"store-2\",\"rulepack\":\"generic-2026.12\",\"rulepack_digest\":\"0123456789ab\",\"passable\":false}"
+            ],
+            "level": "warn",
+            "timestamp": 1
+        },
+        {
+            "message": [
+                "fetched",
+                200
+            ],
+            "level": "log",
+            "timestamp": 2
+        }
+    ],
+    "eventTimestamp": 1
+}
+{
+    "outcome": "ok",
+    "scriptName": "shop",
+    "logs": [
+        {
+            "message": [
+                "oluso {\"ts\":1766541780.123,\"reference\":\"r00023\",\"host\":\"worker.example.dev\",\"method\":\"GET\",\"path\":\"/search?q=%27%20OR%201%3D1--\",\"ip\":\"2001:db8::5\",\"country\":\"US\",\"asn\":64502,\"route\":\"search\",\"action\":\"search\",\"verdict\":\"block\",\"enforced\":true,\"score\":100,\"signals\":[\"sql_injection\",\"ua_attack_tool\"],\"limits\":[],\"trust\":null,\"fingerprint\":\"fp02\",\"policy\":\"store-2\",\"rulepack\":\"generic-2026.12\",\"rulepack_digest\":\"0123456789ab\",\"passable\":false}"
+            ],
+            "level": "warn",
+            "timestamp": 1
+        },
+        {
+            "message": [
+                "fetched",
+                200
+            ],
+            "level": "log",
+            "timestamp": 2
+        }
+    ],
+    "eventTimestamp": 1
+}
+{
+    "outcome": "ok",
+    "scriptName": "shop",
+    "logs": [
+        {
+            "message": [
+                "oluso {\"ts\":1766541870.123,\"reference\":\"r00024\",\"host\":\"worker.example.dev\",\"method\":\"GET\",\"path\":\"/products/1?u=http://169.254.169.254/\",\"ip\":\"2001:db8::5\",\"country\":\"US\",\"asn\":64502,\"route\":\"browse\",\"action\":\"browse\",\"verdict\":\"block\",\"enforced\":true,\"score\":100,\"signals\":[\"internal_url\",\"ua_attack_tool\"],\"limits\":[],\"trust\":null,\"fingerprint\":\"fp03\",\"policy\":\"store-2\",\"rulepack\":\"generic-2026.12\",\"rulepack_digest\":\"0123456789ab\",\"passable\":false}"
+            ],
+            "level": "warn",
+            "timestamp": 1
+        },
+        {
+            "message": [
+                "fetched",
+                200
+            ],
+            "level": "log",
+            "timestamp": 2
+        }
+    ],
+    "eventTimestamp": 1
+}

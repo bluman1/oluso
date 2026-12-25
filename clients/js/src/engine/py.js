@@ -343,6 +343,20 @@ export function unquote(text) {
   });
 }
 
+const hexDigit = (byte) => parseInt(String.fromCharCode(byte), 16);
+
+/** urllib.parse.unquote_to_bytes(text.encode("utf-8", "replace")) */
+export function unquoteToBytes(text) {
+  const bytes = utf8(withoutSurrogates(text));
+  let size = 0;
+  for (let i = 0; i < bytes.length; i++) {
+    const escaped = bytes[i] === 0x25 ? hexDigit(bytes[i + 1]) * 16 + hexDigit(bytes[i + 2]) : NaN;
+    bytes[size++] = Number.isNaN(escaped) ? bytes[i] : escaped;
+    if (!Number.isNaN(escaped)) i += 2;
+  }
+  return bytes.subarray(0, size);
+}
+
 export function unquotePlus(text) { return unquote(text.includes("+") ? text.replaceAll("+", " ") : text); }
 
 /** urllib.parse.parse_qsl. A name with no value is left out unless keepBlank is true. */

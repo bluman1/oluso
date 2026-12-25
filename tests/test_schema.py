@@ -90,6 +90,7 @@ class SchemaTests(unittest.TestCase):
                                (defs["rule"]["properties"]["origin"], rules._ORIGIN),
                                (root["properties"]["verified_crawlers"]["items"], rulepack._CRAWLER_KEYS)):
             self.fields(node, expected)
+        self.assertEqual(root["properties"]["remove"]["propertyNames"]["enum"], list(rulepack._LIST_FIELDS))
         self.assertEqual(defs["leaf"]["properties"]["op"]["enum"], list(rules.OPS))
         self.assertEqual(defs["rule"]["properties"]["mode"]["enum"], list(rules.MODES))
         field = re.compile(defs["leaf"]["properties"]["field"]["pattern"])

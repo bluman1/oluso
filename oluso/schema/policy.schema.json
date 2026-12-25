@@ -21,7 +21,7 @@
     },
     "routes": {
       "type": "array",
-      "description": "The first route a request matches decides its action.",
+      "description": "The first route a request matches decides its action. A route with path_ends comes after the others, unless its own path_prefix names as much of the path.",
       "items": {
         "$ref": "#/$defs/route"
       }
@@ -67,6 +67,11 @@
       "description": "Stopped probes before the sender is flagged; 0 turns it off.",
       "minimum": 0
     },
+    "url_probe_limit": {
+      "type": "integer",
+      "description": "GET requests with an attack test string in the URL, each under the challenge line, before the sender is flagged; 0 turns it off.",
+      "minimum": 0
+    },
     "probe_window": {
       "type": "integer",
       "description": "Seconds.",
@@ -81,10 +86,11 @@
     },
     "session_keys": {
       "type": "array",
-      "description": "Cookies or headers that carry a session.",
+      "description": "Cookies or headers that carry a session. A cookie's name can end in *, as in wordpress_logged_in_*.",
       "items": {
         "type": "string",
-        "minLength": 1
+        "minLength": 1,
+        "pattern": "^[^*]+\\*?$"
       }
     },
     "hosts": {
@@ -141,6 +147,9 @@
     },
     "network_prefixes": {
       "$ref": "#/$defs/network_prefixes"
+    },
+    "repeat_flags": {
+      "$ref": "#/$defs/repeat_flags"
     }
   },
   "required": [
@@ -173,6 +182,37 @@
         "path_prefix": {
           "type": "string",
           "description": "Compared in canonical form; {name} stands for one segment."
+        },
+        "path_ends": {
+          "type": "array",
+          "description": "Endings of the path, each one or more whole segments: login finds /login, /shop/login.php, and /api/v1/login, and /login only finds the whole path. login/* also finds what comes after it, as in /shop/login/1. Tried after every route without it, wherever it is in the list, unless this route's path_prefix names as much of the path.",
+          "minItems": 1,
+          "items": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "fields": {
+          "type": "array",
+          "description": "With path_ends: the query or body has to carry one of these fields, such as password, however much else it carries. A request whose body Oluso can't read doesn't match.",
+          "minItems": 1,
+          "items": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "cookies": {
+          "type": "array",
+          "description": "The request has to send one of these cookies with a value. A name that ends in * covers every cookie that starts that way. Oluso reads the name alone, so a sender can make one up.",
+          "minItems": 1,
+          "items": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "unread": {
+          "type": "boolean",
+          "description": "With path_ends: true takes only a request whose body Oluso can't read, so fields can't tell what it carries."
         },
         "methods": {
           "type": "array",
@@ -383,6 +423,15 @@
         },
         "spare": {
           "$ref": "#/$defs/spare"
+        },
+        "assets_as_one": {
+          "type": "integer",
+          "description": "This many images, scripts, stylesheets, fonts, or media files count as one request.",
+          "minimum": 2
+        },
+        "people_only": {
+          "type": "boolean",
+          "description": "Leaves requests on machine routes out, as every global limit does."
         }
       },
       "required": [
@@ -610,6 +659,34 @@
           "type": "integer",
           "minimum": 16,
           "maximum": 64
+        }
+      },
+      "additionalProperties": false
+    },
+    "repeat_flags": {
+      "type": "object",
+      "description": "How much longer an address's flag lasts when it comes back within window of the last one, or when the abuse goes on for longer than the flag: factor times the one before, up to max_ttl. On by default; factor 1 turns it off.",
+      "properties": {
+        "factor": {
+          "type": "integer",
+          "description": "1 to 16. 4 by default.",
+          "minimum": 1,
+          "maximum": 16
+        },
+        "window": {
+          "type": "integer",
+          "description": "Seconds, up to 7 days. A day by default.",
+          "minimum": 1,
+          "maximum": 604800
+        },
+        "max_ttl": {
+          "type": "integer",
+          "description": "Seconds, up to 7 days. A day by default. A flag set longer than this keeps its own length.",
+          "minimum": 1,
+          "maximum": 604800
+        },
+        "description": {
+          "type": "string"
         }
       },
       "additionalProperties": false

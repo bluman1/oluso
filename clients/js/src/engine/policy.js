@@ -2,6 +2,7 @@
 //
 // A rule pack says what attacks look like everywhere. A policy says what this business protects and how strictly. Both
 // are data, and both are versioned.
+import { outOfReach } from "./body.js";
 import { parseAddress, parseNetwork } from "./ipaddress.js";
 import { parseJson, toPlain } from "./json.js";
 import {
@@ -9,6 +10,7 @@ import {
   repr, sortedText, str, strip, stripEnd, stripStart, toInt } from "./py.js";
 import { DOTALL, IGNORECASE, escapeRegex, regex } from "./regex.js";
 import { canonicalPath, hasDotSegments } from "./request.js";
+import { FIELD_SPLIT, squash } from "./signals.js";
 
 export const VERDICTS = ["allow", "challenge", "hold", "block"];
 const SUBJECTS = ["ip", "ip_network", "fingerprint", "target", "session", "all"];
@@ -26,18 +28,20 @@ export const RESERVED_KEYS = new Set([...SUBJECTS, ...MEMBERS, ...Object.keys(CO
 const RESERVED_OUTCOMES = new Set([...OUTCOMES, ...REPORTED, "other"]);
 const MAX_KEY_VALUE = 1024;
 const TOP = new Set(["version", "mode", "routes", "actions", "global_limits", "failure_statuses", "not_found_statuses",
-  "decoy_flag_ttl", "description", "trusted_networks", "probe_flag_ttl", "session_keys", "probe_limit", "probe_window",
-  "hosts", "address_flag_verdict", "challenge", "outcomes", "keys", "caught_elsewhere", "known_paths",
-  "network_prefixes"]);
-const ROUTE = new Set(["name", "hosts", "path_prefix", "methods", "action", "kind", "allow_asns", "allow_networks",
-  "decoy", "mode", "description"]);
+  "decoy_flag_ttl", "description", "trusted_networks", "probe_flag_ttl", "session_keys", "probe_limit",
+  "url_probe_limit", "probe_window", "hosts", "address_flag_verdict", "challenge", "outcomes", "keys",
+  "caught_elsewhere", "known_paths", "network_prefixes", "repeat_flags"]);
+const ROUTE = new Set(["name", "hosts", "path_prefix", "path_ends", "fields", "cookies", "unread", "methods",
+  "action", "kind", "allow_asns", "allow_networks", "decoy", "mode", "description"]);
 const ACTION = new Set(["challenge_at", "block_at", "limits", "min_trust", "below_trust", "weights", "disabled",
   "forbidden_fields", "failure_statuses", "fetches_urls", "key_values", "description"]);
 const LIMIT = new Set(["name", "by", "outcome", "max", "window", "verdict", "flag_ttl", "min_failure_ratio",
   "surge_factor", "baseline_windows", "passable", "distinct", "confirmed_by", "min_unconfirmed_ratio", "min_distinct",
-  "spare", "description"]);
+  "spare", "assets_as_one", "people_only", "description"]);
 const SPARE = new Set(["within", "outcome", "min_trust"]);
 const CAUGHT_ELSEWHERE = new Set(["verdict", "ttl"]);
+const REPEAT_FLAGS = new Set(["factor", "window", "max_ttl", "description"]);
+export const REPEAT_MAX = 7 * 86400;
 // How long the store keeps a catch that sites share. Every site writes with this one window, so a site with a short ttl
 // never prunes a mark that another still wants; each applies its own ttl when it reads.
 export const CAUGHT_RETENTION = 7 * 86400;
@@ -131,6 +135,26 @@ function paramPattern(prefix, literal = false) {
 const withoutParams = (path, stand) => PARAM.sub(() => stand, path);
 const hasParams = (path) => PARAM.search(path) !== null;
 
+// A folder that only names a version, so an ending can leave it out: api/token also finds /api/v1/token.
+const VERSION_FOLDER = /\/v[0-9]{1,3}(?:\.[0-9]{1,3})?(?=\/)/g;
+// A last segment with one extension, so login also finds /login.php. Any extension will do, because some frameworks
+// take whatever follows the dot as a format: with a list, /login.xyz would reach the form and miss the route.
+const EXTENSION = /(\/[^/.]+)\.[^/.]+$/;
+// A script's file name, which can have more path after it.
+const SCRIPT = /\.(?:php[0-9]?|phtml|aspx?|ashx|jspx?|jsf|cfm|cgi|pl|py|do|action|html?|json)(?=\/|$)/;
+
+/** The ways to write a path that an ending in path_ends is compared with: as it is, without version folders, and each
+ * without the file extension. A server runs a script whatever follows its name, so /login.php/x is /login.php too. */
+function pagesOf(path) {
+  const out = [];
+  for (const whole of new Set([path, path.replace(VERSION_FOLDER, "")])) {
+    out.push(whole, whole.replace(EXTENSION, "$1"));
+    const script = SCRIPT.exec(whole);
+    if (script) out.push(whole.slice(0, script.index + script[0].length), whole.slice(0, script.index));
+  }
+  return out;
+}
+
 /** A host name, or *.example.com for every name under example.com (and not example.com itself). */
 export function hostMatches(pattern, host) {
   if (pattern.startsWith("*.")) return host.endsWith(pattern.slice(1)) && host.length > pattern.length - 1;
@@ -144,21 +168,77 @@ function inAny(ip, networks) {
 
 export class Route {
   constructor(fields) {
-    Object.assign(this, { action: "default", hosts: [], path_prefix: "", methods: [], kind: "human", allow_asns: [],
-      allow_networks: [], decoy: false, mode: null }, fields);
+    Object.assign(this, { action: "default", hosts: [], path_prefix: "", path_ends: [], fields: [], cookies: [],
+      unread: false, methods: [], kind: "human", allow_asns: [], allow_networks: [], decoy: false, mode: null },
+    fields);
   }
 
   get canonical_prefix() { return canonicalPrefix(this.path_prefix); }
 
   /** path is the reading of the request's path to match: canonical_path unless another is given. */
-  matches(req, path = req.canonical_path, anyHost = false) {
+  /** method, when given, is the one method to match, for reading a request as the method its override names. */
+  matches(req, path = req.canonical_path, anyHost = false, method = null) {
     if (!anyHost && this.hosts.length && !this.hosts.some((h) => hostMatches(h, req.host))) return false;
-    // Some frameworks run a GET as the POST that X-HTTP-Method-Override names, so either method matches.
-    if (this.methods.length && !this.methods.includes(req.method) && !this.methods.includes(req.method_override)) {
+    // Some frameworks run a GET as the POST that X-HTTP-Method-Override names, so either method matches. An override
+    // to GET or HEAD doesn't make a POST a reader here, since a server that ignores the header runs the POST;
+    // Policy.routeFor reads it as the override separately.
+    const override = ["GET", "HEAD"].includes(req.method_override) ? "" : req.method_override;
+    if (method !== null) {
+      if (this.methods.length && !this.methods.includes(method)) return false;
+    } else if (this.methods.length && !this.methods.includes(req.method)
+      && !(override && this.methods.includes(override))) {
       return false;
     }
-    if (hasParams(this.path_prefix)) return paramPattern(this.canonical_prefix).match(path) !== null;
-    return path.startsWith(this.canonical_prefix);
+    if (this.path_ends.length && !this.ending(path)) return false;
+    if (hasParams(this.path_prefix) ? paramPattern(this.canonical_prefix).match(path) === null
+      : !path.startsWith(this.canonical_prefix)) return false;
+    if (this.cookies.length && !this.#sendsACookie(req)) return false;
+    return (!this.fields.length || this.#carriesAField(req)) && (!this.unread || outOfReach(req));
+  }
+
+  /** The name alone, since Oluso can't tell a real session from a made-up one. An empty value is no session. */
+  #sendsACookie(req) {
+    const sent = req.cookies().filter(([, value]) => value).map(([name]) => name.toLowerCase());
+    return this.cookies.some((want) => sent.some(
+      (name) => (want.endsWith("*") ? name.startsWith(want.slice(0, -1)) : name === want)));
+  }
+
+  /** However much padding is around the field. A body Oluso wasn't given, or can't read, carries none, because some
+   * clients can't pass one on; a route with unread takes those. */
+  #carriesAField(req) {
+    // As fieldNames divides them, but all at once, because a padded body can hold 100,000 names.
+    const sent = new Set(squash(req.every_name).split(FIELD_SPLIT));
+    return this.fields.some((name) => sent.has(name));
+  }
+
+  /** Whether this route, which has path_ends, comes before one that has none. It does when its own path_prefix names
+   * as much of the path or more, so a sign-in under /api/ can be told from the rest of a route for /api/. A decoy
+   * always comes first. */
+  goesBefore(named) {
+    return !named.decoy && this.canonical_prefix !== ""
+      && this.canonical_prefix.startsWith(named.canonical_prefix);
+  }
+
+  /** The first of path_ends that the path ends with, on whole segments, or an empty string. Without the /* of one that
+   * has it, since what comes after the ending isn't a path the policy names. */
+  ending(path) {
+    const pages = pagesOf(path);
+    for (const given of this.path_ends) {
+      const under = given.endsWith("/*"), end = under ? given.slice(0, -2) : given, whole = end.startsWith("/");
+      const found = under
+        ? (page) => (whole ? `${page}/`.startsWith(`${end}/`) : `${page}/`.includes(`/${end}/`))
+        : (page) => (whole ? page === end : page.endsWith(`/${end}`));
+      if (pages.some(found)) return end;
+    }
+    return "";
+  }
+
+  /** The part of the request's path that the policy names, in canonical form: the path_prefix, and the ending that
+   * matched. A scanner list's entry inside it is the site's own path. */
+  declared(req) {
+    if (!this.path_ends.length) return this.canonical_prefix;
+    const ending = this.ending(req.canonical_path) || this.ending(req.segment_path);
+    return `${this.canonical_prefix}/${stripStart(ending, "/")}`;
   }
 
   /** True when the raw path, give or take a trailing slash, starts with the prefix as the policy wrote it. False for a
@@ -355,15 +435,45 @@ export class Policy {
 
   /** The first route the request matches. A path with an encoded / or \ inside a segment reads two ways: decoded, as
    * most frameworks route it, and split first, as raw-path routers do (see segmentPath). When the two readings reach
-   * different routes, the request gets the stricter, so the sender can't pick the laxer one. */
+   * different routes, the request gets the stricter, so the sender can't pick the laxer one. A route with path_ends
+   * goes by what a path looks like, so one that names the path in either reading comes before it. With a dot segment
+   * it has to be the stricter one or a decoy, since /checkout%2f..%2flogin would pass for a checkout while an app that
+   * decodes first serves /login. */
   routeFor(req) {
-    const picks = [...new Set([req.canonical_path, req.segment_path])].map((path) => this.#routeOn(req, path));
+    // A POST whose X-HTTP-Method-Override names GET or HEAD gets the POST's route here. readings has the read's too.
+    return this.#pick(req);
+  }
+
+  /** The routes a request reaches: one, or two for a POST whose X-HTTP-Method-Override names GET or HEAD when the
+   * read reaches another route. A server that ignores the header runs the POST, and one that honors it runs the read,
+   * so the engine judges the request under both and the stricter decision stands. */
+  readings(req) {
+    const best = this.#pick(req);
+    if (["GET", "HEAD"].includes(req.method_override) && !["GET", "HEAD"].includes(req.method)) {
+      const read = this.#pick(req, req.method_override);
+      if (read !== best) return [best, read];
+    }
+    return [best];
+  }
+
+  #pick(req, method = null) {
+    let picks = [...new Set([req.canonical_path, req.segment_path])].map((path) => this.#routeOn(req, path, method));
+    const named = picks.filter((route) => route !== DEFAULT_ROUTE && !route.path_ends.length);
+    if (named.length && (named.some((route) => route.decoy) || !hasDotSegments(req.path))) {
+      picks = picks.filter((route) => !route.path_ends.length || named.every((other) => route.goesBefore(other)));
+    }
     // Of equals, a route a reading matched beats the default one, and then the first reading wins.
     return greatest(picks, (route) => [...this.#strictness(route), route !== DEFAULT_ROUTE]);
   }
 
-  #routeOn(req, path) {
-    const found = this.routes.find((route) => route.matches(req, path));
+  #routeOn(req, path, method = null) {
+    const named = this.#first(this.routes.filter((route) => !route.path_ends.length), req, path, method);
+    const guesses = this.routes.filter((route) => route.path_ends.length && (!named || route.goesBefore(named)));
+    return this.#first(guesses, req, path, method) ?? named ?? DEFAULT_ROUTE;
+  }
+
+  #first(routes, req, path, method = null) {
+    const found = routes.find((route) => route.matches(req, path, false, method));
     if (found) return found;
     // A host no route covers still gets a route its path matches, because one app often answers many names and the
     // sender picks the Host header: changing it mustn't dodge a sign-in limit or a machine route's network list. Of
@@ -371,9 +481,9 @@ export class Policy {
     // names. A decoy stays on its hosts when the policy names this host too, since a path one host doesn't serve can be
     // real on another.
     const known = this.knowsHost(req.host);
-    const matches = this.routes.filter((route) => route.hosts.length && !(route.decoy && known)
-      && route.matches(req, path, true));
-    if (!matches.length) return DEFAULT_ROUTE;
+    const matches = routes.filter((route) => route.hosts.length && !(route.decoy && known)
+      && route.matches(req, path, true, method));
+    if (!matches.length) return null;
     const best = greatest(matches, (route) => this.#strictness(route));
     return best.mode === "shadow" ? new Route({ ...best, mode: null }) : best;
   }
@@ -480,10 +590,21 @@ function readLimit(data, where, keys, outcomes) {
   }
   const spare = has(data, "spare") ? readSpare(data.spare, `${where} ${name}`, outcomes) : null;
   if (spare && by !== "all") no("spare is for a limit that stops every client, so by must be all");
+  const assets = get(data, "assets_as_one", 0);
+  if (has(data, "assets_as_one")) {
+    if (!whole(assets, 2)) no("assets_as_one must be a whole number, 2 or more");
+    if (outcome !== "any" || distinct || by in COMPOUND || confirmed || Number(surge)) {
+      no("assets_as_one is for a limit that counts requests, so it can't go with outcome, distinct, confirmed_by, or "
+        + "surge_factor");
+    }
+  }
+  const people = get(data, "people_only", false);
+  if (typeof people !== "boolean") no("people_only must be true or false");
   return new Limit({ name, by, max: Number(data.max), window: Number(data.window), outcome, verdict,
     flag_ttl: Number(flagTtl), min_failure_ratio: Number(ratio), surge_factor: Number(surge),
     baseline_windows: Number(windows), passable, distinct_of: distinct, confirmed_by: confirmed,
-    min_unconfirmed_ratio: Number(unconfirmed), min_distinct: Number(least), spare });
+    min_unconfirmed_ratio: Number(unconfirmed), min_distinct: Number(least), spare, assets_as_one: Number(assets),
+    people_only: people });
 }
 
 function readSpare(data, where, outcomes) {
@@ -515,6 +636,22 @@ function readCaughtElsewhere(data) {
     refuse(`caught_elsewhere.ttl must be a whole number of seconds from 1 to ${CAUGHT_RETENTION}`);
   }
   return { verdict, ttl: Number(ttl) };
+}
+
+/** How much longer an address's flag lasts when it comes back. A flag set within window of the last one that ran out
+ * on the same address lasts factor times longer than the one before, up to max_ttl. factor 1 turns it off. */
+function readRepeatFlags(data) {
+  if (!isDict(data)) refuse("repeat_flags must be an object, {} for the defaults");
+  checkKeys(data, REPEAT_FLAGS, "repeat_flags");
+  const values = { factor: get(data, "factor", 4), window: get(data, "window", 86400),
+    max_ttl: get(data, "max_ttl", 86400) };
+  if (!whole(values.factor, 1, 16)) refuse("repeat_flags.factor must be a whole number from 1 to 16 (1 turns it off)");
+  for (const name of ["window", "max_ttl"]) {
+    if (!whole(values[name], 1, REPEAT_MAX)) {
+      refuse(`repeat_flags.${name} must be a whole number of seconds from 1 to ${REPEAT_MAX}`);
+    }
+  }
+  return { factor: Number(values.factor), window: Number(values.window), max_ttl: Number(values.max_ttl) };
 }
 
 function readNetworkPrefixes(data) {
@@ -571,6 +708,52 @@ function readNetworks(value, where) {
   }
 }
 
+function readPathEnds(value, where) {
+  if (!Array.isArray(value) || !value.length) {
+    refuse(`${where}: path_ends must be a list of path endings, such as login or oauth/token`);
+  }
+  return value.map((item) => {
+    const text = typeof item === "string", rest = text && item.endsWith("/*") ? "/*" : "";
+    const end = rest ? item.slice(0, -2) : item, whole = text ? canonicalPath(end) : "/";
+    if (whole === "/" || /[*{}?#]/.test(end)) {
+      refuse(`${where}: path_ends holds ${repr(item)}; an ending is one or more path segments, such as login or `
+        + "oauth/token. /login is that whole path, and login/* takes what follows it too");
+    }
+    return (end.startsWith("/") ? whole : whole.slice(1)) + rest;
+  });
+}
+
+function readFields(data, where) {
+  const value = data.fields;
+  if (!Array.isArray(value) || !value.length || !value.every((n) => typeof n === "string" && squash(n))) {
+    refuse(`${where}: fields must be a list of field names, such as password`);
+  }
+  if (!has(data, "path_ends")) {
+    refuse(`${where}: fields goes with path_ends; a route that names its path takes every request there, or a sender `
+      + "could leave the route by renaming a field");
+  }
+  return value.map(squash);
+}
+
+function readCookies(value, where) {
+  if (!Array.isArray(value) || !value.length || !value.every((n) => typeof n === "string" && n)) {
+    refuse(`${where}: cookies must be a list of cookie names, such as sessionid`);
+  }
+  if (value.some((name) => name.slice(0, -1).includes("*") || name === "*")) {
+    refuse(`${where}: cookies can use * only at the end of a name, as in wordpress_logged_in_*`);
+  }
+  return value.map((name) => name.toLowerCase());
+}
+
+function readUnread(data, where) {
+  if (typeof data.unread !== "boolean") refuse(`${where}: unread must be true or false`);
+  if (data.unread && !has(data, "path_ends")) {
+    refuse(`${where}: unread goes with path_ends; a route that names its path takes every request there, or a sender `
+      + "could leave the route by padding a body");
+  }
+  return data.unread;
+}
+
 function readRoute(data, index) {
   const where = `routes[${index}]`;
   if (!isDict(data)) refuse(`${where}: a route is an object`);
@@ -588,7 +771,12 @@ function readRoute(data, index) {
     refuse(`${where}: allow_asns must be numbers`);
   }
   return new Route({ name: data.name, action: get(data, "action", "default"), hosts: hostsOf(data, where),
-    path_prefix: get(data, "path_prefix", ""), methods: iterate(get(data, "methods", [])).map((m) => m.toUpperCase()),
+    path_prefix: get(data, "path_prefix", ""),
+    path_ends: has(data, "path_ends") ? readPathEnds(data.path_ends, where) : [],
+    fields: has(data, "fields") ? readFields(data, where) : [],
+    cookies: has(data, "cookies") ? readCookies(data.cookies, where) : [],
+    unread: has(data, "unread") ? readUnread(data, where) : false,
+    methods: iterate(get(data, "methods", [])).map((m) => m.toUpperCase()),
     kind, allow_asns: asns, allow_networks: networks, decoy: Boolean(get(data, "decoy", false)), mode });
 }
 
@@ -827,7 +1015,10 @@ export function loadPolicy(source) {
   const globalLimits = iterate(get(data, "global_limits", []))
     .map((item) => readLimit(item, "global_limits", keys, outcomes));
   const probeFlagTtl = get(data, "probe_flag_ttl", 3600), probeLimit = get(data, "probe_limit", 3);
-  const probeWindow = get(data, "probe_window", 3600);
+  const probeWindow = get(data, "probe_window", 3600), urlProbeLimit = get(data, "url_probe_limit", 10);
+  if (!isIntOrBool(urlProbeLimit) || urlProbeLimit < 0) {
+    refuse("url_probe_limit must be a whole number (0 turns it off)");
+  }
   if (!isIntOrBool(probeFlagTtl) || probeFlagTtl < 0) refuse("probe_flag_ttl must be a whole number of seconds");
   if (!isIntOrBool(probeLimit) || probeLimit < 0) refuse("probe_limit must be a whole number (0 turns it off)");
   if (!isIntOrBool(probeWindow) || probeWindow < 1) {
@@ -844,6 +1035,9 @@ export function loadPolicy(source) {
   if (!Array.isArray(sessionKeys) || !sessionKeys.every((k) => typeof k === "string" && k)) {
     refuse("session_keys must be a list of cookie or header names");
   }
+  if (sessionKeys.some((k) => k.slice(0, -1).includes("*") || k === "*")) {
+    refuse("session_keys can use * only at the end of a cookie's name, as in wordpress_logged_in_*");
+  }
   for (const limit of [...globalLimits, ...Object.values(actions).flatMap((config) => config.limits)]) {
     if ((limit.subject === "session" || limit.member === "session") && !sessionKeys.length) {
       refuse(`limit ${limit.name}: a session limit needs session_keys, the cookies or headers that carry a session`);
@@ -856,10 +1050,12 @@ export function loadPolicy(source) {
     not_found_statuses: new Set(iterate(get(data, "not_found_statuses", [404, 405])).map(Number)),
     decoy_flag_ttl: toInt(get(data, "decoy_flag_ttl", 86400)), trusted_networks: trusted,
     probe_flag_ttl: Number(probeFlagTtl), session_keys: sessionKeys.map((k) => k.toLowerCase()),
-    probe_limit: Number(probeLimit), probe_window: Number(probeWindow), known_hosts: knownHosts,
+    probe_limit: Number(probeLimit), probe_window: Number(probeWindow), url_probe_limit: Number(urlProbeLimit),
+    known_hosts: knownHosts,
     address_flag_verdict: addressVerdict, challenge: readChallenge(get(data, "challenge", null)), outcomes, keys,
     caught_elsewhere: has(data, "caught_elsewhere") ? readCaughtElsewhere(data.caught_elsewhere) : null,
     known_paths: readKnownPaths(get(data, "known_paths", []), knownHosts),
     network_prefixes: readNetworkPrefixes(get(data, "network_prefixes", {})),
+    repeat_flags: readRepeatFlags(get(data, "repeat_flags", {})),
   });
 }

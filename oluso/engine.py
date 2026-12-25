@@ -13,7 +13,7 @@ import time
 import unicodedata
 from dataclasses import dataclass, field
 from typing import Callable, Dict, Iterable, List, Mapping, Optional, Tuple
-from urllib.parse import parse_qsl
+from urllib.parse import parse_qsl, unquote_to_bytes
 
 from .challenge import PASS_COOKIE, Challenges
 from .fingerprint import client_id, fingerprint
@@ -21,7 +21,8 @@ from .policy import CAUGHT_RETENTION, ActionConfig, Limit, Policy, Route, VERDIC
 from .request import Request, network_block, network_key
 from .rulepack import Rulepack
 from .rules import UNKNOWN, Facts
-from .signals import ATTACK_SIGNALS, CLIENT_SIGNALS, PROBE_SIGNALS, Signal, SignalSet, request_signals
+from .signals import (ATTACK_SIGNALS, CLIENT_SIGNALS, PROBE_SIGNALS, Signal, SignalSet, cgi_script,
+                      is_page_asset, request_signals)
 from .store import PASSABLE, MemoryStore
 from .trust import Account, trust_tier
 
@@ -31,10 +32,17 @@ log = logging.getLogger("oluso")
 
 ELSEWHERE = "caught_elsewhere"
 _SHADOW = "|shadow"  # after a site's name: caught there in shadow mode
+MAX_SESSION_NAMES = 8  # cookie names read for one session key; a browser holds one or two
+MAX_SESSIONS = 8  # sessions counted for a request, or every copy an app could read when those are more
 
 
 def _worst(a: str, b: str) -> str:
     return a if severity(a) >= severity(b) else b
+
+
+def _effect(decision: "Decision") -> tuple:
+    """How hard a decision stops the request: an enforced stop first, then the worse verdict, then the higher score."""
+    return decision.enforced and decision.verdict != "allow", severity(decision.verdict), decision.score
 
 
 _OBJECT_ID = re.compile(
@@ -138,6 +146,99 @@ class Decision:
         return event
 
 
+class _Repeat:
+    """How long this decision's flags on an address last (the policy's repeat_flags).
+
+    A flag set while none is on the address is a strike, and each strike makes the next flags factor times longer. A
+    sender that never lets up mustn't do better than one that waits its flag out, so abuse that goes on for longer than
+    its flag, on new requests alone, lengthens the flag too. How far depends on who else could be behind it:
+
+    - Attacks go on lengthening the sender's own flag, and the one on its address that a solved challenge lifts: once
+      more each time they outlast the length the last one gave.
+    - Real people who share an address can keep a limit tripped all day. So a limit lengthens only a flag they can pass,
+      by one step, and that is no strike: it adds nothing to the next flag.
+    - A flag that stops everyone at an address, with no way past it, goes by the strikes alone."""
+
+    def __init__(self, store, key: str, config, record: Optional[str], flagged: bool, now: float):
+        self.store, self.key, self.config, self.now = store, key, config, now
+        self.strikes, self.outlasted, since = _strikes(record, now)
+        self.fresh = not flagged or not self.strikes  # the next flag is a strike
+        self.running = 0 if self.fresh else now - since  # seconds since the last strike, while a flag is on
+        self.wrote = False
+
+    def limit(self, base: int, window: int, passable: bool) -> int:
+        """The length of the flag that a tripped limit sets."""
+        if not self.key:
+            return base
+        self._strike()
+        if not passable:
+            return self._length(base, self.strikes)
+        return self._length(base, max(self.strikes + self.outlasted, 2 if self.running >= max(base, window) else 1))
+
+    def attack(self, base: int, window: int) -> Tuple[int, int]:
+        """The lengths of the flags on a sender caught doing what no visitor does: one that stops only the sender, or
+        that people can pass, and one that stops everyone at the address. window is how far back the count that set the
+        flag looks."""
+        if not self.key or not base:
+            return base, base
+        self._strike()
+        if not self.wrote and self.running >= max(self._length(base, self.strikes + self.outlasted), window):
+            self.outlasted += 1
+            self._write()
+        return self._length(base, self.strikes + self.outlasted), self._length(base, self.strikes)
+
+    def _strike(self) -> None:
+        if self.fresh and not self.wrote:
+            self.strikes += 1
+            self._write()
+
+    def _write(self) -> None:
+        self.wrote = True
+        self.store.flag(self.key, self.config.window,
+                        f"allow|since {int(self.now)} outlasted {self.outlasted} strikes {self.strikes}", self.now)
+
+    def _length(self, base: int, strikes: int) -> int:
+        return min(base * self.config.factor ** min(strikes - 1, 64), max(self.config.max_ttl, base))
+
+
+# Engines from before the rest was kept may share the store. They write the strikes alone, and read them from the end.
+_STRIKES = re.compile(r"allow\|(?:since ([0-9]+) outlasted ([0-9]+) )?strikes ([0-9]+)")
+
+
+def _strikes(record: Optional[str], now: float) -> Tuple[int, int, float]:
+    """An address's strikes, the times attacks outlasted a flag, and when either last happened: now, when the record
+    doesn't say, so nothing counts as having outlasted a flag."""
+    found = _STRIKES.fullmatch(record or "")
+    if not found:
+        return 0, 0, 0
+    return int(found[3]), int(found[2] or 0), int(found[1]) if found[1] else now
+
+
+def _only_busy(limit: Limit) -> bool:
+    """True for a limit that says no more than that many requests came at once, and holds nothing against the address
+    afterwards: one that counts every request and no distinct values (accounts, targets, and the like), that people
+    can pass, and that flags nobody else there. An office trips these by chance; it doesn't try many accounts."""
+    return (limit.passable and limit.outcome == "any" and not limit.confirmed_by and not limit.member
+            and (not limit.flag_ttl or limit.subject == "session"))
+
+
+def _assets_are_cheap(action) -> bool:
+    """Whether a page asset on this action uses only part of a pass: true when each of the action's own limits that
+    counts requests counts page assets at a discount too (assets_as_one). An action with a rate limit of its own and
+    no discount takes asset-looking paths as pages, as a search route takes /search/x.png. A limit that counts distinct
+    paths or values of every request is such a limit too. Limits that count only failures or missing files say nothing
+    about it, so files that WordPress plugins load keep the discount."""
+    return all(limit.assets_as_one for limit in action.limits if limit.outcome == "any")
+
+
+_PHP_UNDERSCORES = str.maketrans(" .[", "___")
+
+
+def _cookie_name(name: str) -> str:
+    """A cookie's name as PHP reads it: a space, a dot, and a [ become an underscore."""
+    return name.lower().translate(_PHP_UNDERSCORES)
+
+
 class Engine:
     def __init__(self, policy: Policy, rulepack: Rulepack, store=None, sink: Optional[Callable[[dict], None]] = None,
                  clock: Callable[[], float] = time.time, target_salt: bytes = b"",
@@ -209,33 +310,56 @@ class Engine:
     @staticmethod
     def _limits(policy: Policy, action: ActionConfig, kind: str) -> Iterable[Tuple[str, Limit]]:
         # Global limits are for people. A machine route's caller (a telco gateway, a payment processor) sends
-        # everyone's traffic from a few addresses, so only the route's own action limits apply to it.
+        # everyone's traffic from a few addresses, so only the route's own action limits apply to it, and of those not
+        # the ones about what a person can do.
         if kind != "machine":
             for limit in policy.global_limits:
                 yield "*", limit
         for limit in action.limits:
-            yield action.name, limit
+            if kind != "machine" or not limit.people_only:
+                yield action.name, limit
 
-    def _session_hashes(self, req: Request, site: str) -> List[str]:
+    def _session_hashes(self, req: Request, site: str) -> Tuple[List[str], str]:
         """Salted hashes of every session the request sends: each value of each of the policy's session_keys, as a
         cookie or a header. A cookie sent twice, or a junk cookie beside a bearer token, can't hide the real one,
-        because frameworks disagree on which value wins. The values an app reads (the last cookie, as Django does,
-        and the header) are hashed first, so junk copies in front can't push them past the cap. Session values
-        themselves are never stored."""
-        read: List[Tuple[str, str]] = []
-        rest: List[Tuple[str, str]] = []
+        because frameworks disagree on which value wins. The values an app reads (the last copy of a cookie, as Django
+        does, the first, as PHP does, and the header) all count, and copies between them only up to MAX_SESSIONS. A key
+        that ends in * is every cookie whose name starts with the rest of it. A cookie counts under every spelling that
+        PHP reads as the same one: a dot for an underscore in its name, or %61 for an a in its value. Session values
+        themselves are never stored.
+
+        Second, the key that more than MAX_SESSION_NAMES cookie names match, or "": which one the app reads is then
+        past telling, so the request gets session_padding."""
+        cookies = [(key, _cookie_name(key), value) for key, value in req.cookies()]
+        last: List[Tuple[str, str, bool]] = []  # the key, the value, and whether it came in a cookie
+        first: List[Tuple[str, str, bool]] = []
+        rest: List[Tuple[str, str, bool]] = []
+        padded = ""
         for name in self.policy.session_keys:
-            cookies = [value for _, value in req.cookies(name)]
-            read += [(name, v) for v in cookies[-1:] + ([req.header(name)] if req.header(name) else [])]
-            rest += [(name, v) for v in cookies[:-1]]
+            wanted, start = _cookie_name(name), _cookie_name(name[:-1]) if name.endswith("*") else ""
+            copies: Dict[str, List[str]] = {}  # by the name as sent, since apps other than PHP read only one spelling
+            for sent, known, value in cookies:
+                if value and (known.startswith(start) if start else known == wanted):
+                    copies.setdefault(sent, []).append(value)
+            if len(copies) > MAX_SESSION_NAMES:
+                padded = padded or name
+            kept = list(copies.values())[:MAX_SESSION_NAMES]
+            last += [(name, values[-1], True) for values in kept]
+            last.append((name, req.header(name), False))
+            first += [(name, values[0], True) for values in kept]
+            rest += [(name, value, True) for values in kept for value in values]
         hashes: List[str] = []
-        for name, value in read + rest:
+        read = last + first
+        for number, (name, value, cookie) in enumerate(read + rest):
+            if number >= len(read) and len(hashes) >= MAX_SESSIONS:
+                break
             if value and value.upper() != "REDACTED":  # Caddy and others log a redacted Cookie or Authorization
-                material = self.target_salt + f"{site}\nsession\n{name}\n{value}".encode("utf-8", "replace")
-                digest = hashlib.sha256(material).hexdigest()[:20]
+                sent = value.encode("utf-8", "replace")
+                material = self.target_salt + f"{site}\nsession\n{name}\n".encode("utf-8", "replace")
+                digest = hashlib.sha256(material + (unquote_to_bytes(sent) if cookie else sent)).hexdigest()[:20]
                 if digest not in hashes:
                     hashes.append(digest)
-        return hashes[:8]
+        return hashes, padded
 
     @staticmethod
     def _one(name: str, req: Request, fp: str, target_hash: str, sessions: List[str],
@@ -283,6 +407,16 @@ class Engine:
         return f"flag|{host}|ip|{network_key(ip)}"
 
     @staticmethod
+    def _ip_passable_flag(host: str, ip: str) -> str:
+        """The flag on an address that a solved challenge lifts. It has its own key, because a store drops a milder
+        flag for a stronger one, and a short flag nobody can pass mustn't end a long one early."""
+        return f"flag|{host}|ip_passable|{network_key(ip)}"
+
+    @staticmethod
+    def _strikes_key(host: str, ip: str) -> str:
+        return f"{host}|strikes|{network_key(ip)}"
+
+    @staticmethod
     def _network_flag(host: str, block: str) -> str:
         return f"flag|{host}|ip_network|{block}"
 
@@ -308,20 +442,30 @@ class Engine:
         the policy's milder address_flag_verdict and this pair gets the block."""
         return f"flag|{host}|client|{network_key(ip)}|{fp}"
 
-    def _flag_address(self, site: str, req: Request, fp: str, reason: str, ttl: int, now: float) -> None:
+    def _flag_address(self, site: str, req: Request, fp: str, reason: str, ttl: int, now: float,
+                      repeat: Optional[_Repeat] = None, window: int = 0) -> None:
+        """window is how far back the count that set the flag looks, 0 when one request is enough. An empty fp flags
+        the address alone, for what everyone there added up to."""
         if not req.ip:
             return
-        verdict = self.policy.address_flag_verdict
-        if verdict != "block":
-            # A second client caught on the same address is one sender that changed its user agent, or one box
-            # running several tools, so the address itself is blocked.
+        verdict, caught = self.policy.address_flag_verdict, 0
+        if verdict != "block" and fp:
             caught = self.store.add_member(f"{site}|caught|{network_key(req.ip)}", fp, ttl, now)
-            if caught >= 2:
-                verdict, reason = "block", f"{reason} ({caught} clients on one address)"
-        # The address alone stands for everyone behind it, so a challenge on it is one a person there can pass.
-        self.store.flag(self._ip_flag(site, req.ip), ttl,
-                        f"{verdict}|{reason}" + (PASSABLE if verdict == "challenge" else ""), now)
-        self.store.flag(self._client_flag(site, req.ip, fp), ttl, f"block|{reason}", now)
+        long, short = repeat.attack(ttl, window) if repeat is not None else (ttl, ttl)
+        if caught >= 2:
+            # A second client caught on the same address is one sender that changed its user agent, or one box
+            # running several tools, so the address itself is blocked. Neighbors can't pass that, so it stays short.
+            self.store.flag(self._ip_flag(site, req.ip), short, f"block|{reason} ({caught} clients on one address)",
+                            now)
+        if verdict == "challenge":
+            # The address alone stands for everyone behind it, so a challenge on it is one a person there can pass.
+            self.store.flag(self._ip_passable_flag(site, req.ip), long, f"challenge|{reason}{PASSABLE}", now)
+        elif caught < 2:
+            # A policy that blocks an address says that nobody shares it. A hold makes no such claim.
+            self.store.flag(self._ip_flag(site, req.ip), long if verdict == "block" else short, f"{verdict}|{reason}",
+                            now)
+        if fp:
+            self.store.flag(self._client_flag(site, req.ip, fp), long, f"block|{reason}", now)
 
     @staticmethod
     def _session_flag(host: str, session: str) -> str:
@@ -386,10 +530,13 @@ class Engine:
         return found
 
     def needs_account(self, req: Request) -> bool:
-        """True when the decision depends on who is signed in: the action has a trust floor or a limit that spares
-        trusted accounts, or a custom rule on trust would fire or not depending on the account."""
+        """True when the decision depends on who is signed in, on any route the request reaches: the action has a
+        trust floor or a limit that spares trusted accounts, or a custom rule on trust would fire or not depending on
+        the account."""
+        return any(self._needs_account_on(req, route) for route in self.policy.readings(req))
+
+    def _needs_account_on(self, req: Request, route: Route) -> bool:
         policy, rules = self.policy, [r for r in self.rulepack.rules if "trust" in r.fields]
-        route = policy.route_for(req)
         config = policy.action(route.action)
         if any(limit.spare and limit.spare.min_trust for _, limit in self._limits(policy, config, route.kind)):
             return True
@@ -402,9 +549,18 @@ class Engine:
     # Decide
 
     def decide(self, req: Request, action: Optional[str] = None, target: Optional[str] = None,
-               account: Optional[Account] = None, keys: Optional[Mapping[str, str]] = None) -> Decision:
+               account: Optional[Account] = None, keys: Optional[Mapping[str, str]] = None,
+               not_actions: Tuple[str, ...] = ()) -> Decision:
         """keys holds what the app names for this request, by the names in the policy's keys: a card's
-        fingerprint, a phone number, an API key, a code. Names the policy doesn't declare are ignored."""
+        fingerprint, a phone number, an API key, a code. Names the policy doesn't declare are ignored.
+
+        not_actions are actions the app knows this sender mustn't get, as an editor's for someone who isn't one. When
+        the request's route has one, and the app names no action, the request gets the next route that fits: its
+        action, mode, kind, and limits.
+
+        A POST whose X-HTTP-Method-Override names GET or HEAD can reach two routes (see Policy.readings). It's judged
+        under each, so each route's limits count and its checks apply, and the stricter decision is the one returned.
+        Of equals, the POST's own route's."""
         policy, rp, store = self.policy, self.rulepack, self.store
         site = policy.site(req)
         now = self.clock()
@@ -413,18 +569,30 @@ class Engine:
                             score=0, signals=[], limits=[], trust=None, route="trusted", action=action or "default",
                             kind="trusted", policy=policy.version, rulepack=rp.label, rulepack_digest=rp.digest,
                             fingerprint="", ts=now, notes=["trusted network"])
-        route: Route = policy.route_for(req)
+        besides = tuple(not_actions) if not_actions and not action else ()
+        made = [self._decide_on(req, route, action, target, account, keys, site, now)
+                for route in policy.readings(req, besides)]
+        decision = max(made, key=_effect)
+        if len(made) > 1:
+            decision.notes.append(f"X-HTTP-Method-Override: {req.method_override}, also judged on {made[1].route}")
+        if self.sink is not None and (decision.verdict != "allow" or decision.shadow_rules):
+            self.sink(decision.event(req))
+        return decision
+
+    def _decide_on(self, req: Request, route: Route, action: Optional[str], target: Optional[str],
+                   account: Optional[Account], keys: Optional[Mapping[str, str]], site: str, now: float) -> Decision:
+        policy, rp, store = self.policy, self.rulepack, self.store
         config = policy.action(action or route.action)
         action_name = action or route.action
         enforced = (route.mode or policy.mode) == "enforce"
         fp = fingerprint(req)
         block = self._block(policy, req.ip)
         target_hash = self._target_hash(site, target) if target else ""
-        sessions = self._session_hashes(req, site)
+        sessions, padded = self._session_hashes(req, site)
         key_values, key_hashes, unreadable = self._keys(policy, site, keys)
 
         signals = request_signals(req, rp, config.weights, config.disabled, route.kind, config.forbidden_fields,
-                                  route_prefix=route.canonical_prefix, fetches_urls=config.fetches_urls)
+                                  route_prefix=route.declared(req), fetches_urls=config.fetches_urls)
         extra = SignalSet(config.weights, set(config.disabled) | {s.key for s in signals})
         notes: List[str] = []
         if route.kind != "machine":
@@ -441,6 +609,8 @@ class Engine:
                 extra.add(ELSEWHERE, f"caught earlier on {', '.join(elsewhere[:3])}")
         if route.path_prefix and not route.matches_literally(req):
             extra.add("path_variant", f"reached {route.name} through another spelling of its path")
+        if padded:
+            extra.add("session_padding", f"more than {MAX_SESSION_NAMES} cookies match the session key {padded}")
         if route.decoy:
             extra.add("decoy", f"requested the decoy route {route.name}, which no real user visits")
         if route.kind == "machine" and not route.source_allowed(req.ip, req.asn):
@@ -459,25 +629,34 @@ class Engine:
         # and trust. What a request carries, the address flag, the network block's flag, and the client-wide flag stay
         # passable.
         floor = firm = own_floor = "allow"
-        flags = [self._ip_flag(site, req.ip), self._client_flag(site, req.ip, fp)] if req.ip else []
+        flags = ([self._ip_flag(site, req.ip), self._ip_passable_flag(site, req.ip),
+                  self._client_flag(site, req.ip, fp)] if req.ip else [])
+        on_address = {*flags, self._fp_flag(site, action_name, fp, req.ip)} if req.ip else set()
         network_flag = self._network_flag(site, block) if block and route.kind != "machine" else None
         if network_flag:
             flags.append(network_flag)
         flags += [self._fp_flag(site, action_name, fp, req.ip), self._fp_anywhere_flag(site, action_name, fp)]
         flags += [self._session_flag(site, session) for session in sessions]
         flags += [self._key_flag(site, name, key_hash) for name, key_hash in key_hashes.items()]
-        own_flagged = False  # a flag on this address, its client, or its sessions, not only on its network block
-        for key, value in zip(flags, store.flag_reasons(flags, now)):
+        # The strikes ride along with the flags, so knowing them costs no extra trip to the store.
+        strikes_key = self._strikes_key(site, req.ip) if req.ip and policy.repeat_flags.factor > 1 else ""
+        values = store.flag_reasons(flags + ([strikes_key] if strikes_key else []), now)
+        repeat = _Repeat(store, strikes_key, policy.repeat_flags, values.pop() if strikes_key else None,
+                         any(value for key, value in zip(flags, values) if key in on_address), now)
+        own_flagged = False  # a flag that counts toward what this site holds against the address: see own below
+        session_flags = {self._session_flag(site, session) for session in sessions}
+        for key, value in zip(flags, values):
             if value:
                 flag_verdict, _, flag_name = value.partition("|")
                 passable = flag_name.endswith(PASSABLE)
                 if passable:
                     flag_name = flag_name[:-len(PASSABLE)]
                 extra.add("flagged_actor", f"flagged earlier by {flag_name}")
-                own_flagged = own_flagged or key != network_flag
+                holds = key != network_flag and not (passable and key in session_flags)
+                own_flagged = own_flagged or holds
                 if flag_verdict in VERDICTS:
                     floor = _worst(floor, flag_verdict)
-                    if key != network_flag:
+                    if holds:
                         own_floor = _worst(own_floor, flag_verdict)
                     if not passable:
                         firm = _worst(firm, flag_verdict)
@@ -493,11 +672,16 @@ class Engine:
         # What this site itself holds against the address. Only that marks it as caught here, so two sites can't keep an
         # address caught by pointing at each other. A limit with spare and a trust floor stay out of it too: they stop
         # people for being new, which is nothing for other sites to act on. So do the network block's limit and its
-        # flag, which say the neighborhood looks bad when real people share it, and signals about how the client looks,
-        # which every site checks for itself.
-        content_verdict = self._judge([s for s in signals if s.key != ELSEWHERE], config)[1] if elsewhere else verdict
-        own = _worst(self._judge([s for s in signals if s.key != ELSEWHERE and s.key not in CLIENT_SIGNALS
+        # flag, which say the neighborhood looks bad when real people share it, a limit that only says the address is
+        # busy (see _only_busy) and the flag it leaves on a session, and signals about how the client looks, which
+        # every site checks for itself.
+        local = [s for s in signals if s.key != ELSEWHERE]
+        own = _worst(self._judge([s for s in local if s.key not in CLIENT_SIGNALS
                                   and (own_flagged or s.key != "flagged_actor")], config)[1], own_floor)
+        # What the request says for itself, for the probe count below. A flag that a solved challenge lifts can be there
+        # for what a neighbor did, so its weight mustn't turn an editor's allowed saves into probes. So far, firm holds
+        # only the flags that none lifts.
+        content_verdict = self._judge([s for s in local if firm != "allow" or s.key != "flagged_actor"], config)[1]
         verdict = _worst(verdict, floor)
         if elsewhere:
             verdict = _worst(verdict, shared.verdict)
@@ -529,6 +713,8 @@ class Engine:
                         # itself. A race can only count a stopped attempt a moment too long, which stops more.
                         n = max(1, store.hit(key, limit.window, now) - store.count(key + "|stopped", limit.window, now))
                         attempts.append((key, limit.window))
+                    elif limit.assets_as_one:
+                        n = self._with_assets(key, limit, is_page_asset(req), now)
                     else:
                         n = store.hit(key, limit.window, now)
                     over = n > limit.max
@@ -558,7 +744,7 @@ class Engine:
                     over = store.members(key + "|spread", limit.window, now) >= limit.min_distinct
                 if not over or self._spared(limit, site, req.ip, tier, now):
                     continue
-                if limit.spare is None and limit.subject != "ip_network":
+                if limit.spare is None and limit.subject != "ip_network" and not _only_busy(limit):
                     own = _worst(own, limit.verdict)
                 if limit.name not in tripped:
                     tripped.append(limit.name)
@@ -568,13 +754,16 @@ class Engine:
                 if limit.flag_ttl:
                     value = f"{limit.verdict}|{limit.name}" + (PASSABLE if limit.passable else "")
                     if limit.subject == "ip":
-                        store.flag(self._ip_flag(site, req.ip), limit.flag_ttl, value, now)
+                        flag = self._ip_passable_flag if limit.passable else self._ip_flag
+                        store.flag(flag(site, req.ip), repeat.limit(limit.flag_ttl, limit.window, limit.passable),
+                                   value, now)
                     elif limit.subject == "ip_network":
                         # Real people share a block with whoever tripped this, so its flag is one they can pass.
                         store.flag(self._network_flag(site, subject), limit.flag_ttl,
                                    f"challenge|{limit.name}{PASSABLE}", now)
                     elif limit.subject == "fingerprint":
-                        store.flag(self._fp_flag(site, action_name, fp, req.ip), limit.flag_ttl, value, now)
+                        store.flag(self._fp_flag(site, action_name, fp, req.ip),
+                                   repeat.limit(limit.flag_ttl, limit.window, limit.passable), value, now)
                         mild = "challenge" if severity(limit.verdict) > severity("challenge") else limit.verdict
                         store.flag(self._fp_anywhere_flag(site, action_name, fp), limit.flag_ttl,
                                    f"{mild}|{limit.name}" + (PASSABLE if mild == "challenge" else ""), now)
@@ -584,22 +773,30 @@ class Engine:
                         store.flag(self._key_flag(site, limit.subject, subject), limit.flag_ttl, value, now)
 
         if route.decoy:
-            self._flag_address(site, req, fp, f"decoy {route.name}", policy.decoy_flag_ttl, now)
+            self._flag_address(site, req, fp, f"decoy {route.name}", policy.decoy_flag_ttl, now, repeat)
             for session in sessions:
                 store.flag(self._session_flag(site, session), policy.decoy_flag_ttl, f"block|decoy {route.name}", now)
 
         # A sender stopped for what its requests carry, again and again, is trying variants until one passes. After
         # probe_limit of them in probe_window, its address and sessions stay blocked for probe_flag_ttl, so the
-        # variant that finally slips past the checks is blocked too. Machine routes are left out: their callers
-        # carry everyone's traffic.
-        if (policy.probe_limit and route.kind != "machine" and content_verdict != "allow"
-                and any(s.key in ATTACK_SIGNALS for s in signals)):
+        # variant that finally slips past the checks is blocked too. Test strings in a URL that each stay under the
+        # challenge line, such as one <script> tag, add up the same way after url_probe_limit of them: a scanner
+        # sends thousands. Bodies don't count there, because an editor saving a page with HTML in it sends them.
+        # Machine routes are left out: their callers carry everyone's traffic.
+        attack = route.kind != "machine" and any(s.key in ATTACK_SIGNALS for s in signals)
+        if attack and policy.probe_limit and content_verdict != "allow":
+            counter, most = "probes", policy.probe_limit
+        elif attack and policy.url_probe_limit and content_verdict == "allow" and req.method in ("GET", "HEAD"):
+            counter, most = "url-probes", policy.url_probe_limit
+        else:
+            counter = ""
+        if counter:
             subjects = ([("ip", network_key(req.ip))] if req.ip else []) + [("session", s) for s in sessions]
             for kind, subject in subjects:
-                n = store.hit(f"{site}|probes|{kind}|{subject}", policy.probe_window, now)
-                if n >= policy.probe_limit:
+                if store.hit(f"{site}|{counter}|{kind}|{subject}", policy.probe_window, now) >= most:
                     if kind == "ip":
-                        self._flag_address(site, req, fp, "probe-limit", policy.probe_flag_ttl, now)
+                        self._flag_address(site, req, fp, "probe-limit", policy.probe_flag_ttl, now, repeat,
+                                           policy.probe_window)
                     else:
                         store.flag(self._session_flag(site, subject), policy.probe_flag_ttl, "block|probe-limit", now)
                     if "probe-limit" not in tripped:
@@ -616,7 +813,8 @@ class Engine:
         # never takes one.
         passable = verdict == "challenge" and firm == "allow" and self.challenges is not None
         if passable and req.cookies(PASS_COOKIE):
-            if self.challenges.redeem(req, site, policy.challenge):
+            if self.challenges.redeem(req, site, policy.challenge,
+                                      asset=is_page_asset(req) and _assets_are_cheap(config)):
                 verdict, passable = "allow", False
                 notes.append("passed a challenge")
         elif verdict == "challenge" and self.challenges is not None and req.cookies(PASS_COOKIE):
@@ -637,8 +835,6 @@ class Engine:
             notes=notes, passable=passable, key_hashes=key_hashes,
             shadow_rules=[r.id for r in rp.rules if r.shadow and any(s.key == r.id for s in custom)],
         )
-        if self.sink is not None and (verdict != "allow" or decision.shadow_rules):
-            self.sink(decision.event(req))
         return decision
 
     @staticmethod
@@ -667,6 +863,17 @@ class Engine:
             return self.challenges.verify(req, policy.site(req), policy.challenge, token, provider_token)
         return self.challenges.solve(req, policy.site(req), policy.challenge, token, answer)
 
+    def _with_assets(self, key: str, limit: Limit, asset: bool, now: float) -> int:
+        """Counts this request, and returns how many the limit has, with every assets_as_one page assets, or part of
+        that many, as one. Assets have a counter of their own beside the limit's. The other counter is read only when
+        it can matter, because reading one that a flood filled is slow in some stores."""
+        store, window, each = self.store, limit.window, limit.assets_as_one
+        if asset:
+            assets = -(-store.hit(key + "|assets", window, now) // each)
+            return assets if assets > limit.max else assets + store.count(key, window, now)
+        others = store.hit(key, window, now)
+        return others if others > limit.max else others + -(-store.count(key + "|assets", window, now) // each)
+
     def _baseline(self, key: str, limit: Limit, n: int, now: float, add: bool) -> float:
         """The average count per window over the previous baseline_windows - 1 windows, from a second counter that
         spans them all. With no history yet it is 0, so a surge limit starts as a plain cap at max."""
@@ -674,6 +881,26 @@ class Engine:
         long_key = key + "|baseline"
         total = self.store.hit(long_key, span, now) if add else self.store.count(long_key, span, now)
         return max(0, total - n) / (limit.baseline_windows - 1)
+
+    def _count_guess(self, site: str, req: Request, fp: str, sessions: List[str], now: float) -> None:
+        """Counts a script in /cgi-bin/ that the app doesn't have. A sender that asks for more than probe_limit of them
+        in probe_window is guessing names. Scripts that answer never count, so an old site can have any number, and one
+        name counts once. A client is flagged for its own guesses. What everyone at its address asked for flags the
+        address alone, so a visitor who follows one dead link isn't taken for a neighbor who guesses."""
+        policy, store = self.policy, self.store
+        name, ttl = self._target_hash(site, cgi_script(req)), policy.probe_flag_ttl
+
+        def guessing(kind: str, subject: str) -> bool:
+            return store.add_member(f"{site}|cgi-names|{kind}|{subject}", name, policy.probe_window,
+                                    now) > policy.probe_limit
+        if req.ip:
+            network = network_key(req.ip)
+            everyone, alone = guessing("ip", network), guessing("client", f"{network}|{fp}")
+            if everyone:
+                self._flag_address(site, req, fp if alone else "", "probe-limit", ttl, now)
+        for session in sessions:
+            if guessing("session", session):
+                store.flag(self._session_flag(site, session), ttl, "block|probe-limit", now)
 
     OUTCOMES = ("failure", "success", "not_found")  # what every policy accepts; Policy.outcome_names adds its own
 
@@ -703,7 +930,8 @@ class Engine:
         action.
 
         An injection probe that the app answers with a server error found a weak spot, so its sender is flagged
-        for the policy's probe_flag_ttl."""
+        for the policy's probe_flag_ttl. So is a sender that asks for more than probe_limit different scripts in
+        /cgi-bin/ that the app doesn't have (see _count_guess)."""
         policy, store = self.policy, self.store
         if outcome is not None and outcome not in policy.outcome_names:
             raise ValueError(f"outcome must be one of {', '.join(policy.outcome_names)}")
@@ -729,12 +957,16 @@ class Engine:
         else:
             outcome = "other"
         now = self.clock()
-        sessions = self._session_hashes(req, site)
+        sessions = self._session_hashes(req, site)[0]
         if (outcome == "error" and policy.probe_flag_ttl
                 and any(s.key in PROBE_SIGNALS for s in decision.signals)):
             self._flag_address(site, req, decision.fingerprint, "error-probe", policy.probe_flag_ttl, now)
             for session in sessions:
                 store.flag(self._session_flag(site, session), policy.probe_flag_ttl, "block|error-probe", now)
+        # Some servers answer 403, and not 404, for a script they don't have.
+        if (policy.probe_limit and policy.probe_flag_ttl and decision.kind != "machine"
+                and (outcome == "not_found" or status == 403) and any(s.key == "cgi_path" for s in decision.signals)):
+            self._count_guess(site, req, decision.fingerprint, sessions, now)
         if succeeded and req.ip and decision.kind != "machine":
             for name, window in policy.success_windows.items():
                 if name in ("success", named):

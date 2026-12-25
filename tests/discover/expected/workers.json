@@ -1,0 +1,493 @@
+{
+ "scan": {
+  "found": {
+   "frameworks": [
+    "hono"
+   ],
+   "hosting": [
+    "cloudflare-workers"
+   ],
+   "payments": [],
+   "messaging": [],
+   "sessions": []
+  },
+  "session_keys": [
+   "sessionid"
+  ],
+  "routes": [
+   {
+    "use": "webhook",
+    "path": "/webhooks",
+    "methods": null,
+    "at": "src/legacy.ts:13"
+   },
+   {
+    "use": "redeem",
+    "path": "/redeem",
+    "methods": null,
+    "at": "src/legacy.ts:8"
+   },
+   {
+    "use": "sign-in",
+    "path": "/api/sign-in",
+    "methods": [
+     "POST"
+    ],
+    "at": "src/api.ts:4"
+   },
+   {
+    "use": "export",
+    "path": "/api/export",
+    "methods": [
+     "GET"
+    ],
+    "at": "src/api.ts:6"
+   },
+   {
+    "use": "invites",
+    "path": "/invite",
+    "methods": [
+     "POST"
+    ],
+    "at": "src/index.ts:6"
+   },
+   {
+    "use": "subscribe",
+    "path": "/subscribe",
+    "methods": null,
+    "at": "src/legacy.ts:4"
+   },
+   {
+    "use": "reviews",
+    "path": "/api/products/{id}/reviews",
+    "methods": [
+     "POST"
+    ],
+    "at": "src/api.ts:5"
+   }
+  ],
+  "unresolved": [],
+  "other": [
+   {
+    "path": "/about",
+    "methods": null,
+    "at": "src/legacy.ts:10"
+   }
+  ],
+  "truncated": false
+ },
+ "policy": {
+  "version": "discovered-1",
+  "description": "Written by oluso-shield init from the routes it found in the app. Starts in shadow mode. Check each route's path, and report the outcomes this policy names (the X-Oluso-Outcome header or your adapter's outcome attribute). Then replay your logs with python -m oluso.replay and enforce one route at a time.",
+  "mode": "shadow",
+  "session_keys": [
+   "sessionid"
+  ],
+  "address_flag_verdict": "challenge",
+  "routes": [
+   {
+    "name": "reviews",
+    "path_prefix": "/api/products/{id}/reviews",
+    "action": "review",
+    "methods": [
+     "POST"
+    ],
+    "description": "Where a review or rating is posted. Put the item's id in the path or an id field. Found at src/api.ts:5."
+   },
+   {
+    "name": "sign-in",
+    "path_prefix": "/api/sign-in",
+    "action": "login",
+    "methods": [
+     "POST"
+    ],
+    "description": "Where your sign-in form posts. Found at src/api.ts:4."
+   },
+   {
+    "name": "export",
+    "path_prefix": "/api/export",
+    "action": "export",
+    "description": "Where a user downloads their data in bulk. Found at src/api.ts:6."
+   },
+   {
+    "name": "subscribe",
+    "path_prefix": "/subscribe",
+    "action": "subscribe",
+    "methods": [
+     "POST"
+    ],
+    "description": "Where someone signs up for your newsletter. Found at src/legacy.ts:4."
+   },
+   {
+    "name": "webhook",
+    "path_prefix": "/webhooks",
+    "action": "webhook",
+    "kind": "machine",
+    "description": "Calls from another company's servers, such as a payment processor's webhooks. List the networks it calls from in allow_networks. Found at src/legacy.ts:13."
+   },
+   {
+    "name": "invites",
+    "path_prefix": "/invite",
+    "action": "invite",
+    "methods": [
+     "POST"
+    ],
+    "description": "Where a user invites someone by email. The email field is the target (TARGET_FIELDS). Found at src/index.ts:6."
+   },
+   {
+    "name": "redeem",
+    "path_prefix": "/redeem",
+    "action": "redeem",
+    "methods": [
+     "POST"
+    ],
+    "description": "Where a coupon, voucher, or gift card code is applied. Found at src/legacy.ts:8."
+   },
+   {
+    "name": "decoy",
+    "path_prefix": "/admin-backup/",
+    "decoy": true,
+    "description": "A path no real user visits. Link it from nowhere; anyone who asks for it is scanning."
+   }
+  ],
+  "actions": {
+   "default": {
+    "description": "Every route no other action covers.",
+    "challenge_at": 60,
+    "block_at": 100,
+    "limits": [
+     {
+      "name": "not-found-surge",
+      "by": "all",
+      "max": 60,
+      "window": 600,
+      "outcome": "not_found",
+      "verdict": "challenge",
+      "min_failure_ratio": 0.5,
+      "description": "The whole site answering not found far more than usual."
+     }
+    ]
+   },
+   "webhook": {
+    "description": "Calls from other companies' servers.",
+    "limits": []
+   },
+   "redeem": {
+    "description": "Applying a code. Report invalid_code when it doesn't exist. Name the code's body field in KEY_FIELDS (code).",
+    "limits": [
+     {
+      "name": "redeem-ip-invalid",
+      "by": "ip",
+      "max": 10,
+      "window": 3600,
+      "outcome": "invalid_code",
+      "verdict": "challenge",
+      "flag_ttl": 3600,
+      "description": "Codes from one address that don't exist."
+     },
+     {
+      "name": "redeem-session-invalid",
+      "by": "session",
+      "max": 5,
+      "window": 3600,
+      "outcome": "invalid_code",
+      "verdict": "challenge",
+      "description": "Codes in one session that don't exist."
+     },
+     {
+      "name": "redeem-client-spread",
+      "by": "fingerprint_ips",
+      "max": 10,
+      "window": 3600,
+      "outcome": "invalid_code",
+      "verdict": "block",
+      "flag_ttl": 3600,
+      "min_failure_ratio": 0.8,
+      "description": "One client setup trying codes from many addresses, nearly all of them wrong: a code guesser on rotating proxies."
+     },
+     {
+      "name": "redeem-code-tries",
+      "by": "code",
+      "max": 20,
+      "window": 3600,
+      "verdict": "challenge",
+      "description": "One code tried very often. A code shared online draws many people, so this only challenges."
+     },
+     {
+      "name": "redeem-surge",
+      "by": "all",
+      "max": 50,
+      "window": 600,
+      "outcome": "invalid_code",
+      "verdict": "challenge",
+      "surge_factor": 5,
+      "baseline_windows": 144,
+      "description": "Wrong codes far above the usual rate."
+     }
+    ]
+   },
+   "login": {
+    "description": "Sign-in. Report failure in the response status (401) or with the outcome header when your form re-renders with 200.",
+    "challenge_at": 50,
+    "block_at": 90,
+    "weights": {
+     "unread_input": 90
+    },
+    "limits": [
+     {
+      "name": "login-ip-failures",
+      "by": "ip",
+      "max": 10,
+      "window": 900,
+      "outcome": "failure",
+      "verdict": "challenge",
+      "description": "Failed sign-ins from one address."
+     },
+     {
+      "name": "login-ip-burst",
+      "by": "ip",
+      "max": 30,
+      "window": 300,
+      "verdict": "challenge",
+      "flag_ttl": 3600,
+      "passable": true,
+      "description": "Sign-in attempts from one address, failed or not."
+     },
+     {
+      "name": "login-ip-pace",
+      "by": "ip",
+      "max": 5,
+      "window": 10,
+      "verdict": "challenge",
+      "passable": true,
+      "people_only": true,
+      "description": "Requests to sign in from one address within ten seconds: a script, or many people at once. Every POST under the sign-in path counts, so raise max if a sign-in takes several. Passable, and it sets no flag, because an office can trip it."
+     },
+     {
+      "name": "login-session-pace",
+      "by": "session",
+      "max": 4,
+      "window": 10,
+      "verdict": "challenge",
+      "flag_ttl": 600,
+      "passable": true,
+      "people_only": true,
+      "description": "Requests to sign in from one session within ten seconds, faster than a person retypes a password. Every POST under the sign-in path counts, so raise max if a sign-in takes several."
+     },
+     {
+      "name": "login-accounts-per-ip",
+      "by": "ip",
+      "max": 10,
+      "window": 3600,
+      "distinct": "target",
+      "outcome": "failure",
+      "verdict": "challenge",
+      "flag_ttl": 3600,
+      "min_failure_ratio": 0.8,
+      "description": "One address failing on many different accounts, nearly every account it tries: credential stuffing."
+     },
+     {
+      "name": "login-client-spread",
+      "by": "fingerprint_ips",
+      "max": 10,
+      "window": 3600,
+      "outcome": "failure",
+      "verdict": "block",
+      "flag_ttl": 3600,
+      "min_failure_ratio": 0.8,
+      "description": "One client setup failing from many addresses, nearly every time: a password spray over proxies."
+     },
+     {
+      "name": "login-account-spread",
+      "by": "target_ips",
+      "max": 5,
+      "window": 3600,
+      "outcome": "failure",
+      "verdict": "challenge",
+      "description": "One account failing from many addresses."
+     },
+     {
+      "name": "login-account-day",
+      "by": "target",
+      "max": 20,
+      "window": 86400,
+      "outcome": "failure",
+      "verdict": "challenge",
+      "description": "One account failing all day."
+     },
+     {
+      "name": "login-surge",
+      "by": "all",
+      "max": 30,
+      "window": 600,
+      "outcome": "failure",
+      "verdict": "challenge",
+      "min_failure_ratio": 0.7,
+      "description": "The whole sign-in form failing far more than usual."
+     }
+    ]
+   },
+   "export": {
+    "description": "Bulk downloads of data, which a stolen session uses to take everything at once.",
+    "limits": [
+     {
+      "name": "export-session",
+      "by": "session",
+      "max": 5,
+      "window": 3600,
+      "verdict": "challenge",
+      "description": "Exports from one session in an hour."
+     },
+     {
+      "name": "export-ip",
+      "by": "ip",
+      "max": 10,
+      "window": 3600,
+      "verdict": "challenge",
+      "description": "Exports from one address in an hour."
+     }
+    ]
+   },
+   "invite": {
+    "description": "Invitations, which spammers use to send mail from your domain.",
+    "limits": [
+     {
+      "name": "invite-session",
+      "by": "session",
+      "max": 20,
+      "window": 3600,
+      "distinct": "target",
+      "verdict": "challenge",
+      "description": "Different people one account invites in an hour."
+     },
+     {
+      "name": "invite-ip",
+      "by": "ip",
+      "max": 50,
+      "window": 3600,
+      "distinct": "target",
+      "verdict": "challenge",
+      "flag_ttl": 3600,
+      "description": "Different people invited from one address in an hour."
+     }
+    ]
+   },
+   "subscribe": {
+    "description": "Newsletter sign-ups, which bots fill with other people's addresses.",
+    "limits": [
+     {
+      "name": "subscribe-ip",
+      "by": "ip",
+      "max": 3,
+      "window": 3600,
+      "verdict": "challenge",
+      "description": "Sign-ups from one address in an hour."
+     },
+     {
+      "name": "subscribe-surge",
+      "by": "all",
+      "max": 50,
+      "window": 3600,
+      "verdict": "challenge",
+      "surge_factor": 5,
+      "baseline_windows": 168,
+      "description": "Sign-ups far above the usual rate."
+     }
+    ]
+   },
+   "review": {
+    "description": "Reviews and ratings, which a review farm posts in bulk to lift or sink an item.",
+    "limits": [
+     {
+      "name": "review-items-per-session",
+      "by": "session",
+      "max": 10,
+      "window": 86400,
+      "distinct": "object",
+      "verdict": "challenge",
+      "description": "Different items one account reviews in a day."
+     },
+     {
+      "name": "review-items-per-ip",
+      "by": "ip",
+      "max": 20,
+      "window": 86400,
+      "distinct": "object",
+      "verdict": "challenge",
+      "description": "Different items reviewed from one address in a day."
+     }
+    ]
+   }
+  },
+  "global_limits": [
+   {
+    "name": "not-found-spray",
+    "by": "ip",
+    "max": 20,
+    "window": 600,
+    "outcome": "not_found",
+    "verdict": "challenge",
+    "flag_ttl": 3600,
+    "description": "One address asking for many pages that don't exist: a scanner."
+   },
+   {
+    "name": "client-not-found-spread",
+    "by": "fingerprint_ips",
+    "max": 30,
+    "window": 3600,
+    "outcome": "not_found",
+    "verdict": "challenge",
+    "min_failure_ratio": 0.3,
+    "description": "One client setup missing pages from many addresses, nearly every time: a scanner on rotating proxies."
+   },
+   {
+    "name": "ip-rate",
+    "by": "ip",
+    "max": 120,
+    "window": 60,
+    "verdict": "challenge",
+    "passable": true,
+    "assets_as_one": 5,
+    "description": "Requests per minute from one address, with five images, scripts, or other page assets counting as one. Passable, because a carrier or office address carries many people."
+   },
+   {
+    "name": "many-tools",
+    "by": "ip",
+    "max": 4,
+    "window": 3600,
+    "distinct": "fingerprint",
+    "outcome": "not_found",
+    "verdict": "challenge",
+    "flag_ttl": 86400,
+    "description": "Several different clients missing pages from one address: one machine running several tools."
+   },
+   {
+    "name": "server-error-spray",
+    "by": "ip",
+    "max": 10,
+    "window": 600,
+    "outcome": "error",
+    "verdict": "challenge",
+    "min_failure_ratio": 0.5,
+    "description": "One address causing server errors over and over: someone probing for a weak spot."
+   },
+   {
+    "name": "session-clone",
+    "by": "session_clients",
+    "max": 1,
+    "window": 3600,
+    "verdict": "challenge",
+    "description": "A signed-in session used by two different programs, such as a cookie copied from a browser into a script."
+   }
+  ],
+  "keys": {
+   "code": {
+    "description": "The coupon, voucher, or gift card code."
+   }
+  },
+  "outcomes": {
+   "invalid_code": "failure"
+  }
+ },
+ "report": "Found      Hono, Cloudflare Workers\nRoutes     7 to limit, 1 other\n  webhook    any   /webhooks                   src/legacy.ts:13\n  redeem     POST  /redeem                     src/legacy.ts:8\n  sign-in    POST  /api/sign-in                src/api.ts:4\n  export     any   /api/export                 src/api.ts:6\n  invites    POST  /invite                     src/index.ts:6\n  subscribe  POST  /subscribe                  src/legacy.ts:4\n  reviews    POST  /api/products/{id}/reviews  src/api.ts:5\nSessions   sessionid, none found\nWrote      oluso-policy.json, in shadow mode\nNext       Wire it in: https://github.com/bluman1/oluso/blob/main/clients/js/docs/platforms.md#cloudflare-workers\n           Wire it in: https://github.com/bluman1/oluso/blob/main/clients/js/docs/platforms.md#fetch-handlers\n           Report outcomes: https://github.com/bluman1/oluso#6-tell-oluso-how-each-request-went\n           Webhooks: add allow_networks to each\n           Sessions: set session_keys to your session cookie\n"
+}

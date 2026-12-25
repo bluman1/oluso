@@ -210,11 +210,13 @@ def _watched(watcher: Watcher):
         watcher.keep(req, (method, host, path, copy.copy(headers), dict(kwargs)))
         return req
 
-    def decided(self, req, action=None, target=None, account=None, keys=None):
+    def decided(self, req, action=None, target=None, account=None, keys=None, not_actions=()):
         if threading.current_thread() is not threading.main_thread():
             watcher.random = True  # requests that race have no order to replay
         index = None
         with watcher.note():
+            if not_actions:
+                raise Unusable("actions a route mustn't give, which only the Python sidecar takes")
             step = {"do": "decide", "request": watcher.request(req)}
             if keys is not None:
                 step["keys"] = _portable(dict(keys))
@@ -223,7 +225,8 @@ def _watched(watcher: Watcher):
             index = len(watcher.steps) - 1
         watcher.deciding = True
         try:
-            decision = decide(self, req, action=action, target=target, account=account, keys=keys)
+            decision = decide(self, req, action=action, target=target, account=account, keys=keys,
+                              **({"not_actions": not_actions} if not_actions else {}))
         finally:
             watcher.deciding = False
         if index is not None:
@@ -273,7 +276,7 @@ def _watched(watcher: Watcher):
     def judged(req, rp, weights=None, disabled=(), route_kind="human", forbidden_fields=(), **kwargs):
         if not watcher.deciding:
             with watcher.note():
-                action = {k: v for k, v in (("weights", dict(weights or {})), ("disabled_signals", sorted(disabled)),
+                action = {k: v for k, v in (("weights", dict(weights or {})), ("disabled", sorted(disabled)),
                                             ("forbidden_fields", list(forbidden_fields)),
                                             ("fetches_urls", kwargs.get("fetches_urls"))) if v}
                 source = dict(BARE, **({"actions": {"default": action}} if action else {}))

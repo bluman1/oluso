@@ -63,11 +63,19 @@ class City:
     def __init__(self, name: str, policy: dict):
         self.dice = Dice(f"oluso {name}")
         self.policy = policy
-        self.routes = policy["routes"]
+        self.routes = [{**route, "path_prefix": self.page(route)} for route in policy["routes"]]
         self.keys = [k for k, spec in (policy.get("keys") or {}).items() if "prefix_of" not in spec]
         self.outcomes = list(policy.get("outcomes") or {})
         self.sessions = policy.get("session_keys") or []
         self.plan: List[dict] = []  # requests of the attack under way
+
+    @staticmethod
+    def page(route: dict) -> str:
+        """The route's prefix, or for one that goes by how a path ends, a path that ends that way."""
+        if "path_ends" not in route:
+            return route["path_prefix"]
+        end = route["path_ends"][0]
+        return f"{'' if end.startswith('/') else route.get('path_prefix', '/shop/')}{end}.php"
 
     def address(self) -> str:
         dice = self.dice

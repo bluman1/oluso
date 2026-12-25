@@ -3,8 +3,8 @@
 [{"name":"users","path_prefix":"/api/users","action":"users"}],
 {"challenge_at":60,"block_at":100},
 {"default":{"$":1},"users":{"limits":[{"name":"client-errors","by":"fingerprint","outcome":"error","max":5,"window":600,"verdict":"challenge"}]}},
-"oluso-default@2026.12.21.7",
-"ee543b2d25d2b5f58ff694d7e2195dd03468d87b819dc741ecbeb1a02c8e49f3",
+"oluso-default@2026.12.24.1",
+"af74a3184561751aa8f313ad4ca328eef45fd2b31af2cfa11b7ac18fbdfffb73",
 {"policy":"sqli-test-1","rulepack":{"$":3},"rulepack_digest":{"$":4}},
 [{"policy":{"version":"sqli-test-1","mode":"enforce","routes":{"$":0},"actions":{"$":2}},"store":0,"labels":{"$":5}}],
 "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/159.0.0.0 Safari/537.36",
@@ -84,12 +84,12 @@
 ],
 "vectors":[
 {"name":"ErrorOutcomeTests.test_a_probe_that_breaks_the_app_flags_the_sender","about":"a probe that breaks the app flags the sender","engines":{"$":6},"steps":[
-{"do":"decide","engine":0,"at":1800000000,"request":{"method":"GET","host":"app.example.com","path":"/api/users","headers":{"$":11},"options":{"query":"id=1'","ip":"203.0.113.5"}},"expect":{"$":14}},
+{"do":"decide","engine":0,"at":1800000000,"request":{"method":"GET","host":"app.example.com","path":"/api/users","headers":{"$":11},"options":{"query":"id=1'","ip":"203.0.113.5"}},"expect":{"$":14},"writes":[["hit","*|url-probes|ip|203.0.113.5",3600]]},
 {"do":"record","engine":0,"at":1800000000,"of":0,"status":500,"writes":[["flag","flag|*|ip|203.0.113.5",3600,"block|error-probe"],["flag","flag|*|client|203.0.113.5|bd1edd97ef69ab26",3600,"block|error-probe"],{"$":15}]},
 {"do":"decide","engine":0,"at":1800000000,"request":{"method":"GET","host":"app.example.com","path":"/api/users","headers":{"$":11},"options":{"query":"page=1","ip":"203.0.113.5"}},"expect":{"verdict":"block","score":60,"signals":{"$":17},"route":"users","action":"users","fingerprint":"bd1edd97ef69ab26","sent":true}}
 ]},
 {"name":"ErrorOutcomeTests.test_a_probe_the_app_handles_is_not_flagged","about":"a probe the app handles is not flagged","engines":{"$":6},"steps":[
-{"do":"decide","engine":0,"at":1800000000,"request":{"method":"GET","host":"app.example.com","path":"/api/users","headers":{"$":11},"options":{"query":"id=1'","ip":"203.0.113.6"}},"expect":{"$":14}},
+{"do":"decide","engine":0,"at":1800000000,"request":{"method":"GET","host":"app.example.com","path":"/api/users","headers":{"$":11},"options":{"query":"id=1'","ip":"203.0.113.6"}},"expect":{"$":14},"writes":[["hit","*|url-probes|ip|203.0.113.6",3600]]},
 {"do":"record","engine":0,"at":1800000000,"of":0,"status":400},
 {"do":"decide","engine":0,"at":1800000000,"request":{"method":"GET","host":"app.example.com","path":"/api/users","headers":{"$":11},"options":{"ip":"203.0.113.6"}},"expect":{"$":18}}
 ]},
@@ -107,7 +107,7 @@
 {"do":"decide","engine":0,"at":1800000000,"request":{"method":"GET","host":"app.example.com","path":"/api/users","headers":{"$":11},"options":{"ip":"198.51.100.77"}},"expect":{"verdict":"challenge","limits":["client-errors"],"route":"users","action":"users","fingerprint":"bd1edd97ef69ab26","sent":true}}
 ]},
 {"name":"ErrorOutcomeTests.test_the_flag_time_comes_from_the_policy","about":"the flag time comes from the policy","engines":[{"policy":{"version":"sqli-test-1","mode":"enforce","routes":{"$":0},"actions":{"$":2},"probe_flag_ttl":60},"store":0,"labels":{"$":5}}],"steps":[
-{"do":"decide","engine":0,"at":1800000000,"request":{"method":"GET","host":"app.example.com","path":"/api/users","headers":{"$":11},"options":{"query":"id=1'","ip":"203.0.113.7"}},"expect":{"$":14}},
+{"do":"decide","engine":0,"at":1800000000,"request":{"method":"GET","host":"app.example.com","path":"/api/users","headers":{"$":11},"options":{"query":"id=1'","ip":"203.0.113.7"}},"expect":{"$":14},"writes":[["hit","*|url-probes|ip|203.0.113.7",3600]]},
 {"do":"record","engine":0,"at":1800000000,"of":0,"status":500,"writes":[["flag","flag|*|ip|203.0.113.7",60,"block|error-probe"],["flag","flag|*|client|203.0.113.7|bd1edd97ef69ab26",60,"block|error-probe"],{"$":15}]},
 {"do":"decide","engine":0,"at":1800000061,"request":{"method":"GET","host":"app.example.com","path":"/api/users","headers":{"$":11},"options":{"ip":"203.0.113.7"}},"expect":{"$":18}}
 ]},
@@ -120,7 +120,7 @@
 {"$":22},
 {"do":"decide","engine":0,"at":1800000000,"request":{"method":"GET","host":"app.example.com","path":"/api/users","headers":{"$":11},"options":{"query":"search=a","ip":"203.0.113.50"}},"expect":{"$":18}},
 {"$":23},
-{"do":"decide","engine":0,"at":1800000000,"request":{"method":"GET","host":"app.example.com","path":"/api/users","headers":{"$":11},"options":{"query":"role='1","ip":"203.0.113.50"}},"expect":{"$":14}},
+{"do":"decide","engine":0,"at":1800000000,"request":{"method":"GET","host":"app.example.com","path":"/api/users","headers":{"$":11},"options":{"query":"role='1","ip":"203.0.113.50"}},"expect":{"$":14},"writes":[["hit","*|url-probes|ip|203.0.113.50",3600]]},
 {"do":"record","engine":0,"at":1800000000,"of":8,"status":500,"writes":[["flag","flag|*|ip|203.0.113.50",3600,"block|error-probe"],["flag","flag|*|client|203.0.113.50|bd1edd97ef69ab26",3600,"block|error-probe"],{"$":15}]},
 {"do":"decide","engine":0,"at":1800000000,"request":{"method":"GET","host":"app.example.com","path":"/api/users","headers":{"$":11},"options":{"query":"page=1&limit=10","ip":"203.0.113.50"}},"expect":{"$":26}},
 {"$":27},
@@ -156,7 +156,7 @@
 {"do":"record","engine":0,"at":1800000000,"of":4,"status":500,"writes":{"$":42}},
 {"do":"decide","engine":0,"at":1800000000,"request":{"method":"GET","host":"app.example.com","path":"/api/users","headers":{"$":45},"options":{"query":"search=a","ip":"198.51.100.4"}},"expect":{"route":"users","action":"users","fingerprint":"e99104e80ecd3723"}},
 {"do":"record","engine":0,"at":1800000000,"of":6,"status":500,"writes":{"$":42}},
-{"do":"decide","engine":0,"at":1800000000,"request":{"method":"GET","host":"app.example.com","path":"/api/users","headers":{"$":46},"options":{"query":"role='1","ip":"198.51.100.5"}},"expect":{"score":30,"signals":{"$":13},"route":"users","action":"users","fingerprint":"5a58532570a58787"}},
+{"do":"decide","engine":0,"at":1800000000,"request":{"method":"GET","host":"app.example.com","path":"/api/users","headers":{"$":46},"options":{"query":"role='1","ip":"198.51.100.5"}},"expect":{"score":30,"signals":{"$":13},"route":"users","action":"users","fingerprint":"5a58532570a58787"},"writes":[["hit","*|url-probes|ip|198.51.100.5",3600]]},
 {"do":"record","engine":0,"at":1800000000,"of":8,"status":500,"writes":[["flag","flag|*|ip|198.51.100.5",3600,"block|error-probe"],["flag","flag|*|client|198.51.100.5|5a58532570a58787",3600,"block|error-probe"],{"$":40},{"$":41}]},
 {"do":"decide","engine":0,"at":1800000000,"request":{"method":"GET","host":"app.example.com","path":"/api/users","headers":{"$":47},"options":{"query":"page=1&limit=10","ip":"198.51.100.6"}},"expect":{"$":48}},
 {"$":27},
@@ -170,7 +170,7 @@
 {"$":31},
 {"do":"decide","engine":0,"at":1800000000,"request":{"method":"GET","host":"app.example.com","path":"/api/users","headers":{"$":43},"options":{"query":"limit=10","ip":"198.51.100.11"}},"expect":{"verdict":"challenge","limits":["users-errors"],"route":"users","action":"users","fingerprint":"d5d221dccd7fb7d7","sent":true}},
 {"$":32},
-{"do":"decide","engine":0,"at":1800000000,"request":{"method":"GET","host":"app.example.com","path":"/api/users","headers":{"$":44},"options":{"query":"id=1'","ip":"198.51.100.12"}},"expect":{"verdict":"challenge","score":30,"signals":{"$":13},"limits":["users-errors"],"route":"users","action":"users","fingerprint":"67b82ad42d2b22f3","sent":true}},
+{"do":"decide","engine":0,"at":1800000000,"request":{"method":"GET","host":"app.example.com","path":"/api/users","headers":{"$":44},"options":{"query":"id=1'","ip":"198.51.100.12"}},"expect":{"verdict":"challenge","score":30,"signals":{"$":13},"limits":["users-errors"],"route":"users","action":"users","fingerprint":"67b82ad42d2b22f3","sent":true},"writes":[["hit","*|url-probes|ip|198.51.100.12",3600]]},
 {"$":33},
 {"do":"decide","engine":0,"at":1800000000,"request":{"method":"GET","host":"app.example.com","path":"/api/users","headers":{"$":45},"options":{"query":"id=1","ip":"198.51.100.13"}},"expect":{"verdict":"challenge","limits":["users-errors"],"route":"users","action":"users","fingerprint":"e99104e80ecd3723","sent":true}},
 {"$":34},

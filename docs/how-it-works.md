@@ -21,7 +21,9 @@ trailing slash. `/API/Auth/Login/`, `//api/auth/login`, `/api/auth/%6cogin`, and
 the route for `/api/auth/login`, so an attacker can't dodge a sign-in limit by respelling the path. A request that
 reaches a route only through such a respelling also gets the `path_variant` signal. A route also matches when
 `X-HTTP-Method-Override`, `X-HTTP-Method`, or `X-Method-Override` names one of its methods, since some frameworks
-obey those headers.
+obey those headers. A POST that names GET or HEAD there is the exception, because a server that ignores the header runs
+the POST. Oluso judges it under the POST's route and under the read's, and the stricter decision stands, so the limits
+and checks of both routes count.
 
 The checks judge the body the way the app will parse it. JSON, URL-encoded forms, and the text fields of
 multipart forms are parsed, along with JSON inside a string value, one level down. A file part counts by its
@@ -32,13 +34,28 @@ way:
 
 - A multipart body that breaks those rules: the boundary in the middle of a line, line breaks other than CRLF, two
   boundaries or an unusual one in the header, text before the first boundary, part headers other than the ones
-  browsers write, a part with no name, no closing boundary, or parts after it.
+  listed below, a part with no name, no closing boundary, or parts after it.
 - A multipart part with an empty file name and some content. Django reads it as a field and other parsers read it
   as a file, so its text is judged as well.
 - A body whose Content-Type, or a multipart `_charset_` field, names a character set other than UTF-8, ASCII, or
   Latin-1, such as UTF-16 or IBM037. Django and Spring decode the body in that set, so its bytes are other text to
   the app.
-- A body labeled JSON that doesn't parse.
+- A body labeled JSON that doesn't parse. One run of base64, hex, or a token is the exception, because apps that encrypt
+  their bodies send that. Oluso reads it as one value. The media type has to be `application/json` or end in `+json`,
+  since an app can read a form from a type that only mentions JSON. When the run ends in `=`, Oluso also reads it as the
+  name of an empty form field.
+
+These are the headers a multipart part can have. They are the ones that browsers and apps' HTTP libraries write, and
+every parser reads the same value from them:
+
+- One `Content-Disposition: form-data` with a `name`, and a `filename` for a file. A value is in quotes, or is made of
+  letters, digits, `_`, `.`, and `-`.
+- `Content-Type`. A field's has to be `text/plain`, in UTF-8, ASCII, or Latin-1.
+- `Content-Transfer-Encoding`, when it's `binary`, `8bit`, or `7bit`. With `base64`, some parsers decode the value and
+  others don't.
+- `Content-Length`, when it's the length of the value. Some parsers read that many bytes whatever comes next, so a
+  wrong length could hide part of the value, or take in a file that Oluso doesn't judge. A value with bytes that aren't
+  UTF-8 can't have the header, because Oluso can't tell how long it was.
 
 A byte order mark before JSON is skipped, as Python's and Express's parsers skip it. A repeated query parameter counts
 each value on its own and all of them joined with commas, as some frameworks join them.
@@ -56,7 +73,9 @@ decision notes `verified crawler <name>`.
 | Signal | Weight | Fires when |
 |---|---|---|
 | `ua_missing` | 40 | There is no user agent. |
-| `ua_attack_tool` | 80 | The user agent matches a rule pack entry for a scanner or a known campaign. |
+| `ua_attack_tool` | 80 | The user agent matches a rule pack entry for an attack tool, a botnet, or a known campaign. |
+| `ua_scanner` | 40 | The user agent names a scanner that surveys the internet or tests a site for its owner. The reason names the entry that matched. Raised only when `ua_attack_tool` isn't, and dropped when the checks on whether a browser is genuine find fault. See [Attack tools and scanners](#attack-tools-and-scanners). |
+| `attack_tool_header` | 80 | The request carries a header that only an attack tool sends, such as `X-Arachni-Scan-Seed`, whatever its user agent says. |
 | `ua_forged` | 60 | The user agent starts with `Mozilla/5.0` but lacks the engine token (`Gecko`) every browser sends, and isn't a `compatible;` crawler. |
 | `ua_automation` | 50 | The user agent or client hints name an automation framework, such as `HeadlessChrome`. |
 | `ua_tool` | 25 | The user agent is a command-line tool or HTTP library, such as `curl/` or `python-requests/`. |
@@ -65,12 +84,14 @@ decision notes `verified crawler <name>`.
 | `ua_stale_browser` | 20 | Desktop Chrome or Firefox older than the rule pack's minimum. Auto-update keeps real desktops current. Chrome 109 on Windows 7 and 8 is exempt, since it's the last version those systems can run. Internet Explorer and Opera on its old Presto engine count too: random user-agent lists, such as sqlmap's, are full of them. Opera Mini, which still sends a Presto-era string on feature phones, is exempt. Edge sends an Internet Explorer string for intranet sites in IE mode, so this signal alone never challenges. |
 | `no_accept_language` | 30 | A browser user agent arrives without `Accept-Language`. |
 | `no_fetch_metadata` | 25 | Chrome 80+, Firefox 90+, or Safari 16.4+ arrives without `Sec-Fetch-Site`. Node's built-in `fetch` sends `Sec-Fetch-Mode` alone, so that header by itself doesn't count. Android in-app web views are exempt, and a request known to be plain HTTP is skipped, because browsers send these headers only over HTTPS. |
-| `origin_without_fetch_metadata` | 40 | The same, on a request that sets `Origin` like a browser would. It replaces `no_fetch_metadata`. |
+| `origin_without_fetch_metadata` | 40 | A browser that sends `Sec-Fetch-Site` leaves it out of a request that sets `Origin` like a browser would. The browsers and exemptions are those of `no_fetch_metadata`, which this replaces. |
 | `fetch_metadata_mismatch` | 40 | `Sec-Fetch-Site` says `same-origin`, but `Origin` names a host other than the request's own or one in `X-Forwarded-Host`. A browser can't send that pair; a script forging a partner's origin can. |
 | `client_hints_mismatch` | 40 | `Sec-CH-UA-Platform`, `Sec-CH-UA-Mobile`, or the Chromium version in `Sec-CH-UA` contradicts the user agent: a Windows hint on a Mac user agent, `?0` on an Android phone, or `?1` on a desktop. Android tablets send `?0` and don't count. |
 | `client_hints_missing` | 30 | Desktop Chrome 90 or later arrives over HTTPS without `Sec-CH-UA`, which it sends on every request there except a CORS preflight. Phones, Android web views, and requests whose scheme isn't known are skipped. |
-| `scanner_path` | 70 | The path contains an entry from a scanner word list, such as `/.env` or `/wp-admin`, as sent or in canonical form, so `/%2eenv` and `/.git;x/config` count. An entry inside the matched route's own `path_prefix` doesn't count, so a WordPress site that names `/wp-login.php` and `/wp-admin/` as routes isn't flagged on its own pages, while `/.env` still is. |
+| `scanner_path` | 70 | The path contains an entry from a scanner word list, such as `/.env` or `/wp-admin`, as sent or in canonical form, so `/%2eenv` and `/.git;x/config` count. An entry inside the matched route's own `path_prefix`, or the ending of `path_ends` it matched, doesn't count, so a WordPress site that names `/wp-login.php` and `/wp-admin/` as routes isn't flagged on its own pages, while `/.env` still is. A page asset (a stylesheet, script, image, or font) under a folder entry such as `/wp-content/` or `/wp-includes/` doesn't count either, because readers of a site on that platform load them with every page. Hidden folders such as `/.git/`, file entries such as `/.env` and `wp-config.php`, and an asset behind a server script, as in `/uploads/x.php/style.css`, still count. So does a listed script in `/cgi-bin/`, whatever follows its name, as in `/cgi-bin/luci/x.css`, because the server runs the script all the same. A path that goes through `/cgi-bin/` with a `.` or `..` segment counts too, however either is encoded, as in `/%63gi-bin/.%2e/bin/sh`. Browsers resolve those before they send a path. So does any server script under `/wp-content/uploads/`, where WordPress keeps pictures and documents, even when a route names that folder. To allow one, name the script itself in a route. |
+| `cgi_path` | 35 | The path is in `/cgi-bin/`, but isn't one of the scripts there that the rule pack lists as `scanner_path`, such as `/cgi-bin/luci` or `/cgi-bin/php`. Scanners guess names in this folder, and older sites and ad trackers serve real scripts from it, so it needs a second oddity to challenge: a command-line tool, a missing `Accept-Language`, or a test string. A sender that asks for several different names there that the app doesn't have is flagged by `probe_limit` (see [Limits](#limits)). A page asset behind a script's name, such as `/cgi-bin/viewvc.cgi/styles.css`, counts as the script does. One that no script serves doesn't count: a file in `/cgi-bin/` itself, such as `/cgi-bin/logo.gif`, or in a folder there with a usual name for assets, such as `images`, `css`, or `js`. If programs call your scripts, such as `curl` or a Python client of a data service, name `/cgi-bin/` as a route, or they get a challenge they can't solve. The route switches off both this and the `/cgi-bin/` entries of `scanner_path` there. Listing it in `known_paths` doesn't. |
 | `injection_probe` | 50 | The path, query, or body contains an injection test string from the rule pack, a template injection test (`{{7*7}}`, `${7*7}`), an HTML tag with an event handler (`<svg onload=...>`), or a MongoDB operator such as `$ne` or `$where` used as a field name. It also covers writes to files that run code, such as `sitecustomize.py` or `authorized_keys`. Text is read after JSON escapes, percent-encoding, and Unicode compatibility forms are undone, so `\u003c` and a full-width `＜` both read as `<`. A header that carries one of the rule pack's `header_markers`, such as `${jndi:`, counts too. |
+| `script_injection` | 70 | The path or query carries a script that would run in the page if the app echoed it: a `<script` tag, a tag with an event handler, or a `javascript:` or `vbscript:` link as a parameter's value. It takes the place of `injection_probe` for these, so one such request is challenged. No real visitor puts a script in a URL, but an editor may save a page's embed code in a form, so a body only counts as `injection_probe`. A search for how to use a `<script>` tag gets the same challenge, which a person passes. |
 | `sql_injection` | 100 | A path segment, query value, field name, or JSON, form, or multipart value carries SQL injection: a boolean test (`OR 1=1`, `AND 2786=2786`), a delay (`SLEEP(5)`, `SLEEP(2+3)`, `WAITFOR DELAY`), `UNION SELECT` (or `UNION(SELECT`), error-based extraction, a system catalog, a stacked statement, or a quote followed by a comment (`admin'--`). Each value is decoded up to three times, put in Unicode compatibility form, and stripped of SQL comments first, so `UNION/**/SELECT` and double encoding don't hide it. A repeated parameter is judged on its own and joined with commas. Header values and each cookie value get the same test. A long value is judged at its start and its end. |
 | `sql_probe` | 30 | A value ends or starts with a stray quote (`1'`, `'1`), or carries the random characters sqlmap appends to test for errors. Too weak to stop alone; see the probe flag under Limits. |
 | `deserialization_probe` | 80 | A parameter or cookie value is, or starts with, a serialized Java, .NET, PHP, or Python object, including a base64 pickle of protocol 2 to 5. |
@@ -82,12 +103,13 @@ decision notes `verified crawler <name>`.
 | `callback_to_sender` | 100 | A URL in the request points at the sender's own address. Agents that host their own callback listener do this. |
 | `single_label_url` | 40 | A URL uses a bare host name with no dot, such as `http://mysite`. With a port (`http://redis:6379`) it names a service inside a container network and counts as `internal_url`. The port is read from the host's own authority, so padding the name (`http://redis.:6379`, a soft hyphen, or `%2e`) doesn't hide it. |
 | `ip_literal_url` | 30 | A URL points at a raw public IP address that isn't the sender's, often where a test server's listener runs. Too weak to stop alone. |
-| `oob_callback_shape` | 100 | The request contains a host name shaped like an interactsh callback on any domain: one 33-character label made of a 20-character id in base32hex and a 13-character nonce in z-base-32. Attackers can run a callback server on a domain no list knows, but the label keeps its shape. |
-| `jwt_tampered` | hard | A JSON Web Token in any header, a cookie, the query, or the body has `alg` set to `none`, a stripped signature, a key id (`kid`) carrying a file path or injection string, or a `jku`, `x5u`, or `jwk` header that tells the server to trust a key the sender chose. A token header nested more than 512 levels deep counts too, since some parsers refuse it and others read it, so it can hide `alg: none`. A token header with a space after its first brace, which encodes as `ew` instead of `ey`, still counts. |
+| `oob_callback_shape` | 100 | The request contains a host name shaped like an interactsh callback on any domain: one 33-character label made of a 20-character id in base32hex and a 13-character nonce in z-base-32. Attackers can run a callback server on a domain no list knows, but the label keeps its shape. A label that is an MD5 hash with one character added at either end doesn't count, because build tools give files names such as `v3b9d1c7e5a4f8b6d2c1e9a7b4c6d8e1f.main.js`. A file extension after the domain doesn't hide the host, as in `/favicon/<host>.png`. Headers are checked too, also with their percent-encoding undone. In a cookie, the label must follow `//`, `@`, or a space, as in a URL, an address, or a command, because a signed cookie can have the shape by chance. |
+| `jwt_tampered` | hard | A JSON Web Token in any header, a cookie, the query, or the body has `alg` set to `none`, a stripped signature, a key id (`kid`) carrying a file path or injection string, or a `jku`, `x5u`, or `jwk` header that tells the server to trust a key the sender chose. A token header nested more than 512 levels deep counts too, since some parsers refuse it and others read it, so it can hide `alg: none`. A token header with a space after its first brace, which encodes as `ew` instead of `ey`, still counts. Some tracking pixels take unsigned tokens on purpose. If your site has such a route, give it an action of its own that lists `jwt_tampered` in `disabled`. |
 | `forbidden_field` | 100 | The query or body sets a field the action lists in `forbidden_fields`, at any depth, in JSON or form encoding (`user[role]` counts as `role`). |
 | `desync_probe` | 100 | The request sends both `Content-Length` and `Transfer-Encoding`, sends `Content-Length` twice, names a transfer coding no server defines (such as `xchunked`), or has a header name with whitespace or a control character. These are request smuggling probes. |
 | `target_fragment` | hard | The request target as sent holds a `#`. No browser sends one, and servers disagree on what follows it: most end the path there, so `/api/login#/../../x` is `/api/login`, while some keep it and resolve the `..`. Oluso can't tell which reading the app uses, so it blocks. Only an adapter that has the raw target can see this: gunicorn's `RAW_URI`, `REQUEST_URI`, the ASGI `raw_path`, the sidecar, and access logs. An encoded `%23` is part of the path and doesn't count. |
 | `path_variant` | 30 | The request reached a route only after its path was put in canonical form. |
+| `session_padding` | 100 | More than 8 different cookie names match one of the policy's `session_keys`. Which one the app reads is then past telling, so made-up cookies could hide the real session from every session limit and flag. A browser holds one or two. If yours can hold more, as when a key ends in `*` and covers unrelated cookies, name the cookies more fully. |
 | `internal_url` | hard | A URL in the request points inside the network: a private, loopback, or link-local address in the notations browsers and URL libraries accept (`2852039166`, `0xa9fea9fe`, `0251.0376.0251.0376`, `[::ffff:169.254.169.254]`, NAT64 and 6to4 forms), an internal host name, a wildcard DNS name such as `nip.io`, or a `gopher://`, `file://`, `dict://`, `ldap://`, or `tftp://` URL. Any scheme counts when the host is internal, so `redis://10.0.0.5:6379` does. A URL is read both the way browsers read it and the way Python's `urlsplit` does, since the two disagree on `\` and `@`. URLs nested inside another URL's parameters count. A field that holds a URL whole is cleaned as a fetcher cleans it and then searched in full for where its authority ends, so a space or quote in the user name, or a user name or padding of any length, doesn't hide the host after the last `@`. It's judged as sent and decoded once more, since `http://example.com%2f@10.0.0.5/` reaches 10.0.0.5 undecoded, and in compatibility form, for an app that normalizes a value before it fetches it. Each host also counts the way browsers and Node read it once split off: percent-decoded, without the invisible characters URL parsers delete (soft hyphens, zero-width spaces, and joiners among them), in compatibility form, with ideographic full stops as dots, so `http://127.0.0.%31/` and `http://127。0。0。1/` reach 127.0.0.1. A leading run of slashes counts as `//` however long it is. A whole value with no scheme that starts with two or more slashes or backslashes (`//`, `///`, `\\`) counts as `http://`, since browsers and Node resolve it against the page. Oluso never looks up a name, so a domain the sender controls that points at an internal address gets through; the app has to check the address it connects to. A URL that sits in a sentence, after a word and a space ("my app at http://localhost:3000 is blank"), is `internal_url_mention` instead when it names a loopback or private address, `localhost`, a service name with a port, or a local `file:///` path, unless the action sets `fetches_urls`. |
 | `internal_url_mention` | 40 | A URL in a sentence points inside the network, on an action that doesn't fetch URLs. A fetcher reads a value that starts with the URL, so a support message or forum post that mentions `localhost` or a router's `192.168.1.1` isn't an attack on its own. Only loopback and private addresses written as addresses, `localhost`, service names with a port, and local `file:///` paths soften. Wildcard DNS names (which can point at a metadata service), internal names such as `*.svc.cluster.local`, `file://` URLs with a host (a Windows network share), link-local addresses, cloud metadata services (`169.254.0.0/16`, `fd00:ec2::254`, `100.100.100.200`, `metadata.google.internal`), and `gopher://`, `dict://`, `ldap://`, `tftp://`, and `netdoc://` URLs stay `internal_url` wherever they appear. |
 | `open_redirector` | 30 | A URL goes through a known open redirector, such as `httpbin.org/redirect-to`. |
@@ -113,6 +135,57 @@ ordinary request and hope the app copies every field onto the account.
 Set `"fetches_urls": true` on an action whose server fetches URLs it receives anywhere in its content, such as a
 link preview, an HTML-to-PDF renderer, or an importer that reads a page and follows its links. There a URL inside
 text counts as fully as one in its own field.
+
+### Attack tools and scanners
+
+The default pack recognizes attack tools by what they send when nobody has changed their settings. The lists are in
+`oluso/rulepacks/default.json`:
+
+| What it lists | Field | Signal |
+|---|---|---|
+| Names of vulnerability scanners, fuzzers, password guessers, injection tools, exploit frameworks, recon tools, AI attack agents, botnets, and old campaigns | `bad_user_agent_markers`, and `bad_user_agents` for a name so short that only the whole user agent can match | `ua_attack_tool` |
+| Names of scanners that survey the internet, for research or for security ratings, and of scanning services that a site's owner hires | `scanner_user_agent_markers` | `ua_scanner` |
+| Headers that a tool adds to each request, by name or by name and value | `tool_headers` | `attack_tool_header` |
+| Paths that a scanner asks for to learn how a server answers, and paths that botnets try on routers and cameras | `scanner_paths` | `scanner_path` |
+| Text that a tool leaves in a parameter or a header | `injection_markers`, `header_markers` | `injection_probe` |
+| Domains that a tool has a server call back, to confirm a blind attack | `oob_domains` | `oob_callback` |
+
+A tool's operator can change all of these, so they stop careless traffic. The other checks judge what a request does.
+
+An attack tool's name weighs 80, which is over the challenge line of 60. One more sign, such as an old browser version,
+takes it to the block line of 100. A scanner that names itself weighs 40, so a survey that reads a public page gets
+through, with `ua_scanner` on its decision. From a hosting network the score is 60, and a challenge stops it. If it
+asks for a path such as `/.env`, it's blocked.
+
+Some scanners put their name inside an old or partial browser string, such as `Mozilla/5.0 survey.example.com`. The
+checks on whether a browser is genuine still run for them. When those checks find fault, `ua_scanner` is dropped, so the
+scanner scores as the same string would without its name. A name never lowers a score, so copying one into a forged
+browser string gains a script nothing.
+
+HTTP libraries such as `curl/` aren't attack tools, and `ua_tool` covers them. Names that honest software shares are
+left out: a page or an app called Hydra or Vega raises nothing.
+
+#### Allow a scanner you hired
+
+- To let a vulnerability scan through, list the scanner's addresses in the policy's `trusted_networks`, and take them
+  out when the test ends. Those requests skip every check and limit. Nothing less lets the scan finish, because it sends
+  real attacks, which Oluso stops under any name. If the scanner has no fixed address, send it through a proxy that has
+  one.
+- To let through a scanner that only reads pages, such as a TLS tester or a security rating service, take its entry out
+  in your rule pack with `remove`. The reason on its `ua_scanner` signal names the entry. The name then counts for
+  nothing, and everything else the scanner sends is still checked. Anyone can copy a name, so use the addresses when you
+  know them.
+
+  ```json
+  {
+    "name": "shop",
+    "version": "2026.12.24.1",
+    "extends": "oluso:community",
+    "remove": {"scanner_user_agent_markers": ["tls tester from https://testssl.sh"]}
+  }
+  ```
+
+[Customizing](customizing.md#leave-out-an-entry) covers `remove`.
 
 ## Custom rules
 
@@ -140,11 +213,60 @@ route, then the action that blocks at the lower score. A route's own `"mode": "s
 names. A decoy route stays on its own hosts when the policy names the request's host, since a path one host doesn't
 serve can be real on another. To give a path different settings on another host, add a route for that host.
 
-A `path_prefix` can name path parameters, as in `/api/orders/{id}/pay`. Each `{name}` stands for one path segment.
+A `path_prefix` can name path parameters, as in `/api/orders/{id}/pay`. Each `{name}` stands for one path segment,
+or for part of one, as in `/reports/{file}.php`.
 Many routers split the path into segments before they decode them, so `/api/orders/a%2fb/pay` reaches the pay handler
 with the order `a/b`. Oluso matches that request too, and adds `path_variant`, because no real order number carries
 an encoded slash. Other frameworks decode first and send the same request to `/api/orders/a/b/pay`. Oluso can't tell
 which kind the app is, so when the two readings reach different routes, the request gets the stricter one.
+
+With `cookies`, a route takes only requests that send one of the cookies it lists, with a value. Case doesn't count, and
+a name that ends in `*` covers every cookie that starts that way. Other requests go on to the next route that fits.
+Oluso reads the cookie's name and can't tell whether its session is real, so a sender picks which of the two routes a
+request gets. Have your app check the session and name the action, or keep the first route close to the second. An app
+that asks the sidecar can instead list the first route's action in [`not_actions`](adapters.md#check-a-request) when the
+session isn't real.
+An access log has no cookies, so a replay never uses a route with `cookies`.
+
+A route can go by how a path ends instead, for a path nobody has named yet. `path_ends` lists the endings:
+
+```json
+{"name": "session-guess", "path_ends": ["/session", "oauth/token"], "fields": ["password"], "methods": ["POST"],
+ "action": "login"}
+```
+
+- An ending is one or more whole segments. `login` finds `/login`, `/shop/login`, and `/api/v1/auth/login`, but not
+  `/login/help` or `/post-login`. `oauth/token` needs both segments.
+- An ending that starts with `/` is the whole path. `/session` finds `/session`, but not `/chat/session`.
+- An ending that ends in `/*` takes what comes after it as well: `login/*` finds `/login`, `/shop/login/1`, and
+  `/login/help/9`. Some frameworks serve `/account/login` for `/account/login/1`, so a sender could add the segment to
+  leave the route.
+- Case doesn't count, and an extension can be left out: `login` finds `/shop/Login.php` and `/login.aspx`. Any
+  extension will do, because some frameworks take whatever follows the dot as a format and serve `/login` for
+  `/login.xyz`. A server runs a script whatever follows its name, so `login` finds `/login.php/x` too.
+- A folder that only names a version can be left out: `api/token` finds `/api/v1/token`.
+- A route with a `path_prefix` as well needs a path that fits both.
+- With `fields`, the query or body has to carry one of the fields it lists, at any depth. Names compare as they do for
+  `forbidden_fields`, so `password` finds `user[password]` and `passWord`. Padding doesn't hide a field: this looks past
+  the caps on names, nesting, and parts. A body with null characters in it is read both as it came and without them, so
+  UTF-16 doesn't hide a field either. A body Oluso doesn't get or can't read carries none. `fields` works only with
+  `path_ends`: on a route that names its path, a sender could leave the route by renaming a field.
+- With `"unread": true`, the route takes only those last requests, whose body could hold a field that `fields` can't
+  see. The body is over `MAX_BODY` or 1 MB, in a character set Oluso doesn't read, or in a form that parsers read in
+  different ways. A form or JSON body that's only big or deep doesn't count. `unread` works only with `path_ends` too.
+
+An ending is a guess, so a route with `path_ends` comes after every route without it, wherever each is in the list and
+whatever hosts they name. The exception is a guess whose own `path_prefix` names as much of the path as the other route
+does. With `/api/` as its prefix, a guess comes before a route for `/api/` or `/`, and after one for
+`/api/kiosk/login`. A decoy comes before every guess.
+
+When one reading of an encoded slash reaches a route that names its path, that route wins over a guess as well. A path
+with a dot segment, such as `/checkout%2f..%2fshop/login.php`, is different, because the sender picks which route the
+other reading reaches. There the stricter of the two wins, as it does between two routes that name their paths.
+
+A sign-in at a path on the scanner word list, such as `/wp-login.php`, isn't `scanner_path` on a route whose `path_ends`
+names it. Any other request for the path still is, and so is another entry in the same path, as in `/.git/login`. The
+policy's `known_paths` still says which paths exist, so an ending on a path that isn't there gets `unknown_path`.
 
 ```json
 {"name": "login-client-spread", "by": "fingerprint_ips", "outcome": "failure", "max": 10, "window": 3600,
@@ -183,13 +305,21 @@ which kind the app is, so when the two readings reach different routes, the requ
   `outcome: not_found` or `failure` rather than counting every request.
 - `session_clients` catches a session copied from one program to another, such as a cookie a headless browser
   signed in for and a Python script then reuses. Name the cookies or headers that carry a session in the
-  policy's `session_keys`, for example `["sessionid", "authorization"]`. Oluso counts every value of each of
+  policy's `session_keys`, for example `["sessionid", "authorization"]`. A name that ends in `*`, such as
+  `wordpress_logged_in_*`, covers every cookie that starts that way. Oluso counts every value of each of
   them, as a cookie or a header, so a cookie sent twice or a junk cookie beside a copied bearer token can't hide
-  the real one. It keeps only salted hashes, never the values. A client here is the user agent and client hints,
-  without version numbers, because a browser's other headers change between page loads and API calls and its
-  version changes when it updates. Leave out tokens your own software shares between two programs, such as a
-  mobile app's native code and its web view, or an API key a customer runs from several servers. A log that
-  redacts the cookie or `Authorization` header (Caddy writes `REDACTED`) can't replay this limit.
+  the real one. A browser holds one or two cookies for a key. When more than 8 different names match one, Oluso can't
+  tell which cookie the app reads, so it blocks the request (`session_padding`). PHP reads a dot, a space, or a `[` in
+  a cookie's name as an underscore, and decodes `%61` in its value, so Oluso counts those spellings as the same
+  session. It keeps only salted hashes, never the values. A client here is the user agent and client hints, without
+  version numbers, because a browser's other headers change between page loads and API calls and its version changes
+  when it updates.
+
+  Leave out tokens your own software shares between two programs, such as a mobile app's native code and its web view,
+  or an API key a customer runs from several servers. Leave out a header that many users share, too. In OAuth's password
+  flow, `Authorization: Basic` often holds the app's own ID and secret, the same on every phone. As a session key, it
+  makes all of the app's users one session, and with a starter policy five sign-ins in 10 seconds then challenge
+  everyone. A log that redacts the cookie or `Authorization` header (Caddy writes `REDACTED`) can't replay this limit.
 - `min_failure_ratio` makes a failure limit compare failures with all answered attempts. Most customers run the
   same current browser, so they share a fingerprint; without a ratio, a handful of honest typos from different
   addresses would look like a spray. A proxy campaign fails close to every time, and real users fail a fraction
@@ -213,6 +343,11 @@ which kind the app is, so when the two readings reach different routes, the requ
   in `global_limits` is refused, unless the limit has `spare`.
 - `spare` names the clients an `all` limit leaves alone: an address with a recent success on the site, or a trusted
   account. See [A site under attack](spread-attacks.md#a-site-under-attack).
+- `assets_as_one` counts page assets at a discount, because one page can load dozens of them. See [Page
+  assets](#page-assets).
+- `"people_only": true` leaves an action's limit out on machine routes, and requests there don't count toward it. It is
+  for a limit about what a person can do, such as how fast they retype a password. The action's other limits still
+  apply to programs.
 
 Global limits apply to every human route. An action's limits apply to its routes; an action without its own
 `limits` inherits the default action's, so give machine actions `"limits": []` unless you mean otherwise.
@@ -220,10 +355,10 @@ Global limits apply to every human route. An action's limits apply to its routes
 A response Oluso produced itself (an enforced block, hold, or challenge) is never counted. The counters measure
 the application's answers, not Oluso's.
 
-When the app answers an injection probe (`sql_injection`, `sql_probe`, `injection_probe`, `command_injection`,
-or `crlf_injection`) with a 5xx, the probe found something, so Oluso blocks the sender's address and sessions on
-that site for `probe_flag_ttl` seconds (one hour by default; `0` turns it off). This is what stops the classic
-first step of SQL injection, appending a quote to see whether the app breaks, without blocking every name that
+When the app answers an injection probe (`sql_injection`, `sql_probe`, `injection_probe`, `script_injection`,
+`command_injection`, or `crlf_injection`) with a 5xx, the probe found something, so Oluso blocks the sender's address
+and sessions on that site for `probe_flag_ttl` seconds (one hour by default; `0` turns it off). This is what stops the
+classic first step of SQL injection, appending a quote to see whether the app breaks, without blocking every name that
 contains an apostrophe.
 
 A sender stopped for what its requests carry keeps trying variants until one gets through. When `probe_limit`
@@ -231,8 +366,29 @@ requests (3 by default) from one address or session on a human route, within `pr
 each score a challenge or worse and each carry an attack signal such as `sql_injection`, `internal_url`,
 `jwt_tampered`, or `scanner_path`, Oluso blocks that address and session on the site for `probe_flag_ttl`
 seconds. The decision lists the `probe-limit` limit, and the variant that finally slips past the checks is
-blocked too. A request stopped only for how the client looks, such as `ua_forged`, doesn't count toward it. Set
+blocked too. A request stopped only for how the client looks, such as `ua_forged`, doesn't count toward it. A flag that
+a solved challenge lifts adds nothing to the score here, because a neighbor on the same address can have earned it.
+Otherwise an editor behind a busy office's address would be blocked for saving three posts about SQL. Set
 `"probe_limit": 0` to turn it off.
+
+Test strings in a URL add up even when each one stays under the challenge line. A single `<script>` tag in a query
+scores 50, which a default route allows, but a scanner sends thousands of them. When `url_probe_limit` GET or HEAD
+requests (10 by default) from one address or session on a human route, within `probe_window` seconds, each carry an
+attack signal and each stay under the challenge line, Oluso blocks that address and session for `probe_flag_ttl`
+seconds, the same way, and the decision lists `probe-limit`. Request bodies don't count toward it, because an editor
+saving a page with HTML in it sends test strings too. Set `"url_probe_limit": 0` to turn it off.
+
+Guessing names in `/cgi-bin/` adds up as well. When one client or session on a human route asks for more than
+`probe_limit` different scripts there that the app doesn't have, within `probe_window` seconds (so the fourth, by
+default), Oluso flags the client, its address, and the session for `probe_flag_ttl` seconds. The app doesn't have a
+script when its answer is a 403, one of `not_found_statuses`, or the `not_found` outcome. The flag comes after that
+answer, so it stops the next request. A script that answers never counts, so a visitor or an office can use as many as
+your site has. One name counts once, whatever follows it in the path.
+
+When the clients at one address reach that number only together, Oluso flags the address and none of them, so a visitor
+who follows one dead link isn't blocked for a neighbor's guesses. This count needs the app's answers. A request that
+Oluso stops isn't counted, and neither is anything behind a [reverse proxy](adapters.md#reverse-proxy) that asks the
+sidecar and doesn't report the answer. Setting `"probe_limit": 0` turns this off too.
 
 A decoy flags the sender's sessions as well as its address, so moving to a new address with the same cookie
 doesn't help.
@@ -244,6 +400,89 @@ office networks, where one address carries many people, can set `"address_flag_v
 so the neighbors of a caught device meet a challenge instead, which they can pass. A second client caught on the
 same address within the flag's time blocks the address anyway, because that is one sender that changed its user
 agent, or one machine running several tools.
+
+An attacker often waits out a flag and starts again from the same address. So a flag that comes back gets longer: one
+set while none is on the address, within `repeat_flags.window` (a day) of the last one, lasts `repeat_flags.factor`
+times as long as the one before (4), up to `repeat_flags.max_ttl` (a day). With the defaults, a probe limit blocks an
+address for an hour the first time, 4 hours the second, and 16 hours the third.
+
+The day counts from when the flag was set. A sender that waits out a flag as long as the window therefore starts over at
+the first length, so with the defaults the steps are 1, 4, 16, and 24 hours, and then 1 again. To keep such a sender at
+24 hours, set `window` to `172800` (two days). The cost falls on shared addresses: a flag set at about the same time
+each day, by a hacked phone or a morning rush, then grows to a day there too.
+
+Another attacker never stops. A flag set while one is on renews it at the length it has, so a single burst earns only
+the first length. Abuse that goes on for longer than the flag it earned gets more:
+
+- **Attacks** (a probe limit or a decoy) lengthen the client's own block, and the challenge that `address_flag_verdict`
+  puts on its address, by `factor` each time they outlast the length the last one gave. With the defaults that is 4
+  hours after an hour of attacks, 16 after 5 hours, and a day after 21.
+- **A limit** lengthens its flag once, by `factor`, and only when a solved challenge lifts the flag (`passable`). Real
+  people who share an address can keep a limit tripped all day, so it never gets longer than that by going on, and it
+  adds nothing to the next flag. A script that guesses passwords for 70 minutes is then challenged for 4 hours after
+  its last try instead of one, because `login-ip-burst` is passable.
+- **A flag that stops everyone at an address** with no way past it keeps its length while it's on: one from a limit that
+  isn't passable, a `hold`, or the block after a second client is caught there. With `"address_flag_verdict": "block"`,
+  the policy says that nobody shares an address, so its flag grows with the client's.
+
+Time counts only once the limit's `window` has passed too, so the requests behind the first flag are never counted
+again.
+
+An address can carry two flags at once, one that a solved challenge lifts and one that nothing does. The stricter one
+applies while both are on, and neither ends the other. So a password-guessing script that trips `login-accounts-per-ip`
+as well, which nobody can pass, is stopped by that for an hour and by the challenge from `login-ip-burst` for the rest
+of its 4 hours.
+
+This covers the flags on an address, its client, and the client's fingerprint there. Flags on a network block, on
+sessions, and on keys keep their own length, and so do the ones set after the app has answered: for a probe that breaks
+the app, and for guessed names in `/cgi-bin/`. A flag longer than `max_ttl`, such as the day a decoy sets, keeps its
+length. Set `"repeat_flags": {"factor": 1}` to turn it off.
+
+```json
+"repeat_flags": {"factor": 4, "window": 86400, "max_ttl": 86400}
+```
+
+### Page assets
+
+A browser asks for a page once, and then for each of its images, scripts, stylesheets, and fonts. With `assets_as_one`,
+a limit counts that many page assets as one request:
+
+```json
+{"name": "ip-rate", "by": "ip", "max": 120, "window": 60, "verdict": "challenge", "passable": true,
+ "assets_as_one": 5}
+```
+
+This limit allows 120 pages a minute, or 600 assets, or any mix that adds up to 120: 60 pages and 300 assets, for
+example. Assets still count, so a flood of image requests trips the limit too. Without the field, every request counts
+as one.
+
+Oluso sees the request and not the answer, so it goes by the path. A page asset is a GET or HEAD request for a path that
+ends in a file name with one of these extensions: `css`, `js`, `mjs`, `map`, `png`, `jpg`, `jpeg`, `gif`, `svg`,
+`webp`, `avif`, `ico`, `bmp`, `woff`, `woff2`, `ttf`, `otf`, `eot`, `mp4`, `webm`, `mp3`, or `ogg`. The query doesn't
+matter: `/site.css?v=2` is an asset, and `/login.php?x=.png` is a page. These paths look like assets and count in full,
+because servers disagree on where they end or what they name:
+
+- A server script comes before the file name, as in `/login.php/x.png` or `/cgi-bin/search/x.png`. `.pl` and `.py` are
+  also country domains, so a folder with one of those counts as a script when its name has a single dot and no
+  `https://` before it. `/search.pl/x.png` counts in full. `/cache/www.example.pl/x.png` and
+  `/fetch/https://example.pl/x.png` are assets.
+- The path holds a dot segment, as in `/image.png/../login` or `/login/..%2fx.png`.
+- A `;` comes before the file name, as in `/login;/x.png`. After it is fine: `/site.css;jsessionid=1` is an asset.
+- The decoded path holds a `?`, a `#`, a `\`, a stray `%`, or a control character, as in `/login%3f.png` or
+  `/login%00.png`.
+- The file name starts with a dot, holds a colon (a wiki's `/wiki/File:Map.png` is a page), or has a slash after it.
+
+The path can't show what the app does with it. A route that takes free text in its path, such as `/search/<term>` or
+`/users/<name>`, answers `/search/x.png` or `/users/ada/x.png` with a page, and so does a framework that ignores an
+extension it doesn't expect and serves `/search.png` as `/search`. A sender who adds `.png` there gets the asset rate:
+600 pages a minute in the example above instead of 120. So name each such route in the policy, and give its action a
+limit of its own without `assets_as_one`. That limit counts every request on the route, whatever the path ends in. The
+search, browsing, and record actions in the [templates](templates.md) have one. Where the app answers such a path with a
+404, `not-found-spray` stops the sender after 20 of them.
+
+`assets_as_one` is a whole number, 2 or more. It works on a limit that counts requests: with `outcome` left out or
+`any`, and without `distinct`, `confirmed_by`, or `surge_factor`. Assets have a counter of their own next to the
+limit's, so a request still writes one count, and reads at most one more.
 
 ## Outcomes and keys
 
@@ -329,8 +568,10 @@ stops the request with a 429.
 
 - A puzzle and its pass belong to one client: its network (IPv6 by /64) and its program, without version numbers.
   A pass copied to another address or another program opens nothing.
-- A pass lets `max_uses` challenged requests through within `pass_ttl` seconds. Limits keep counting requests made
-  with a pass.
+- A pass lets `max_uses` challenged requests through within `pass_ttl` seconds. Every five [page assets](#page-assets),
+  or part of five, are one use, so a page with 40 images takes 9. An asset takes a whole use on an action with a limit of
+  its own that counts every request without `assets_as_one` (a distinct count of paths is one), since a route such as
+  `/search` can answer `/search/x.png` with a page. Limits that count only failures or missing files don't change it. Limits keep counting requests made with a pass.
 - A client that solves again and again, each time sending the pass it earned before, is on one run of passes.
   Every five passes in a run in the last hour add a bit to that client's puzzles, up to 8 extra bits. Each bit
   doubles the work.
@@ -433,12 +674,15 @@ one from the `STORE` setting; see [Adapters](adapters.md).
 
 Each check runs on its own. If one raises on a crafted request, Oluso logs it, adds `check_error`, and keeps the
 signals from the other checks, so a header built to crash one parser doesn't switch the rest off. If the engine
-itself raises, the adapter logs the error and lets that request through. When the store fails three times within
-ten seconds, the adapter skips Oluso for five seconds, so a dead store doesn't add its timeout to every request; a
-request that breaks a check never starts that rest. Set `"FAIL_OPEN": False` to fail closed instead.
+itself raises, the adapter logs the error and lets that request through. When the store fails on three checks
+within ten seconds, the adapter skips Oluso for five seconds, so a dead store doesn't add its timeout to every
+request. Failures while recording outcomes don't count toward the three, and a request that breaks a check never
+starts that rest. Set `"FAIL_OPEN": False` to fail closed instead; every request then tries the store.
 
-The checks cost about 0.2 ms on a typical sign-in. The slowest body Oluso reads in full, 1 MB of JSON with 2,000
-values, takes about 120 ms on a laptop; past the caps, Oluso stops reading and adds `unread_input`. Every check takes
-time in proportion to the length of what it reads, so a crafted body can't make one slower: 200 KB of repeated SQL
-comments, nested URLs, line breaks, brackets, or text shaped like tokens takes under 0.4 s, and 1 MB of a character
-whose compatibility form is eighteen characters takes under 0.5 s.
+On the [benchmark](benchmarks.md) machine, the request checks take about 0.4 ms of a sign-in in Python, and the whole
+decision, limits included, about 0.9 ms with `MemoryStore`. The slowest body Oluso reads in full, 1 MB of JSON with
+2,000 values, takes about 120 ms on a laptop; past the caps, Oluso stops reading and adds `unread_input`. A route with
+`fields` then reads the rest for its names, which adds up to 0.3 s for 1 MB made to be slow. Every check takes time in
+proportion to the length of what it reads, so a crafted body can't make one slower: 200 KB of repeated SQL comments,
+nested URLs, line breaks, brackets, or text shaped like tokens takes under 0.4 s, and 1 MB of a character whose
+compatibility form is eighteen characters takes under 0.5 s.

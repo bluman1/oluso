@@ -108,6 +108,18 @@ T::group('check', static function () use ($settings, $request): void {
         'account' => ['email' => 'ada@example.com', 'email_verified' => true]];
     T::is([$want], T::received('checks'), 'the check request');
 
+    $client = new Client(array_merge($settings, ['action' => static fn (array $r): array => ['mixed_form', 'login']]));
+    $client->judge(static fn (): array => $request(), []);
+    $check = T::received('checks')[0];
+    T::is(['login', 'mixed_form'], [$check['action'] ?? null, $check['prefer_action'] ?? null],
+        'an action, and the one for a policy that lacks it');
+
+    foreach ([[['a' => 'edit', 'b' => 'draft'], ['edit', 'draft']], [[], null], [null, null]] as [$barred, $sent]) {
+        $client = new Client(array_merge($settings, ['not_actions' => static fn (array $r): ?array => $barred]));
+        $client->judge(static fn (): array => $request(), []);
+        T::is($sent, T::received('checks')[0]['not_actions'] ?? null, 'actions that a route must not give');
+    }
+
     $client = new Client(array_merge($settings, ['max_body' => 4]));
     $client->judge(static fn (): array => $request('', 'abcdefgh'), []);
     $client->judge(static fn (): array => $request('', "\xff\x00"), []);
@@ -194,6 +206,16 @@ T::group('record', static function () use ($settings, $request, &$logged): void 
     $client->record($judge(''), 200);
     T::is([['reference' => 'ol_1', 'status' => 402, 'outcome' => 'card_declined', 'keys' => ['card' => 'fp_9']],
         ['reference' => 'ol_1', 'status' => 200]], T::received('records', 2), 'records');
+    $exchange = $judge('');
+    $exchange->setOutcome('sign_in_failed', 'failure');
+    $client->record($exchange, 200);
+    T::is([['reference' => 'ol_1', 'status' => 200, 'outcome' => 'failure', 'prefer_outcome' => 'sign_in_failed']],
+        T::received('records'), 'an outcome, and the one for a policy that lacks it');
+    $exchange = $judge('');
+    $exchange->setOutcome('sign_in_failed', 'failure');
+    $exchange->setOutcome('purchased');
+    $client->record($exchange, 200);
+    T::is([['reference' => 'ol_1', 'status' => 200, 'outcome' => 'purchased']], T::received('records'), 'the last one set');
     $client->record($judge('norecord'), 200);
     $client->record($judge('noreference'), 200);
     $client->record($judge('error'), 200);

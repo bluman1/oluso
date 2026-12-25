@@ -19,7 +19,9 @@ final class Client
         'max_body' => 1000000,                 // bytes of body sent to the sidecar
         'outcome_header' => 'X-Oluso-Outcome', // response header that names the outcome
         // Hooks. Each is called with the request before the check, and can return null.
-        'action' => null,                      // the policy action, when the URL doesn't identify it
+        'action' => null,                      // the policy action, when the URL doesn't identify it, or a list of
+                                               // two: that action, and the one to use when the policy lacks it
+        'not_actions' => null,                 // actions that a route mustn't give this sender, as a list
         'target' => null,                      // the account a sign-in or reset is for
         'keys' => null,                        // the policy's keys the request carries, as an array
         'account' => null,                     // what the signed-in account has proven, as an array
@@ -112,7 +114,11 @@ final class Client
         $payload = ['reference' => $exchange->decision->reference, 'status' => $status];
         $outcome = $exchange->outcome();
         if ($outcome !== null && $outcome !== '') {
-            $payload['outcome'] = $outcome;
+            $otherwise = $exchange->otherwise();
+            $payload['outcome'] = $otherwise ?? $outcome;
+            if ($otherwise !== null) {
+                $payload['prefer_outcome'] = $outcome;
+            }
         }
         if ($exchange->keys() !== []) {
             $payload['keys'] = (object) $exchange->keys();
@@ -157,11 +163,17 @@ final class Client
                 $request['body_complete'] = false; // the sidecar takes a body as whole without this
             }
         }
-        foreach (['action', 'target'] as $name) {
-            $value = $this->hook($name, $native);
+        $action = $this->hook('action', $native);
+        [$prefer, $action] = is_array($action) ? [$action[0] ?? null, $action[1] ?? null] : [null, $action];
+        $names = ['action' => $action, 'prefer_action' => $prefer, 'target' => $this->hook('target', $native)];
+        foreach ($names as $name => $value) {
             if (is_scalar($value) && (string) $value !== '') {
                 $request[$name] = (string) $value;
             }
+        }
+        $barred = $this->hook('not_actions', $native);
+        if (is_array($barred) && $barred !== []) {
+            $request['not_actions'] = array_map('strval', array_values($barred));
         }
         $keys = $this->hook('keys', $native);
         if (is_array($keys)) {

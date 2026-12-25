@@ -2,7 +2,7 @@
 // Hono, Netlify, SvelteKit, React Router, and Cloudflare Workers use. Given `runtime`, it runs the engine in the same
 // process and needs no sidecar. Given `url`, or nothing, it asks a sidecar.
 //
-//     import { guard } from "oluso/fetch";
+//     import { guard } from "oluso-shield/fetch";
 //     Deno.serve(guard(handler, { runtime, clientIp: (request, info) => info.remoteAddr.hostname }));
 import { Oluso } from "./client.js";
 import { answerFrom, hooksWithRest, inspect, keep, withoutHeader } from "./web.js";

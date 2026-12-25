@@ -16,6 +16,22 @@ const HIT = [["hit", "k", 60]];
 
 storeContract("memory", () => ({ store: new MemoryStore() }));
 
+test("a count in memory doesn't read every hit of a flood", () => {
+  const store = new MemoryStore(), times = Array.from({ length: 100_000 }, (_, i) => i / 1000);
+  let reads = 0;
+  store.hits.set("k", new Proxy(times, { get: (target, name) => { reads++; return target[name]; } }));
+  assert.deepEqual([0, 40, 60, 1000].map((window) => store.count("k", window, 100)), [0, 39_999, 59_999, 100_000]);
+  assert.ok(reads < 100, `${reads} reads`);
+});
+
+test("a clock that steps back counts as in Python", () => {
+  // Hits out of order can leave the count a little early or late. tests/test_fingerprint_store_trust.py expects the
+  // same.
+  const store = new MemoryStore();
+  assert.deepEqual([100, 200, 150, 170].map((now) => store.hit("k", 60, now)), [1, 1, 2, 3]);
+  assert.deepEqual([205, 215, 235].map((now) => store.count("k", 60, now)), [3, 1, 0]);
+});
+
 test("numbers are written the way Python writes them", () => {
   const { floats } = JSON.parse(readFileSync(new URL("./fixtures/store-traces.json", import.meta.url), "utf8"));
   for (const [value, text] of floats) assert.equal(pyFloat(value), text);
@@ -52,9 +68,9 @@ test("the package's exports lead to files, with types", async () => {
   for (const { types, default: main } of Object.values(exports)) {
     for (const path of [types, main]) readFileSync(new URL(`../${path}`, import.meta.url));
   }
-  assert.equal((await import("oluso/stores/redis-rest")).RedisRestStore, RedisRestStore);
-  assert.equal((await import("oluso/stores/redis-tcp")).RedisStore, RedisStore);
-  assert.equal((await import("oluso/stores/durable-object")).DurableObjectStore, DurableObjectStore);
+  assert.equal((await import("oluso-shield/stores/redis-rest")).RedisRestStore, RedisRestStore);
+  assert.equal((await import("oluso-shield/stores/redis-tcp")).RedisStore, RedisStore);
+  assert.equal((await import("oluso-shield/stores/durable-object")).DurableObjectStore, DurableObjectStore);
 });
 
 test("wrong options throw at startup, without quoting a password", () => {

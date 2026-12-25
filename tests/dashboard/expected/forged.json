@@ -1,0 +1,38 @@
+{
+ "show_ips": false,
+ "fields": [
+  "ts",
+  "app",
+  "host",
+  "method",
+  "path",
+  "country",
+  "asn",
+  "route",
+  "action",
+  "verdict",
+  "enforced",
+  "score",
+  "signals",
+  "limits",
+  "trust",
+  "policy",
+  "rulepack",
+  "reference",
+  "shadow_rules"
+ ],
+ "found": 0,
+ "apps": [
+  {
+   "name": "forged",
+   "lines": 13,
+   "too_long": 0,
+   "policy": null,
+   "policy_file": null,
+   "before": null,
+   "before_file": null
+  }
+ ],
+ "rows": [],
+ "page": "sha256:a07efadd8aabdad9fc86d6d55d05047c2e4076a98068c20bc874763b5897e138"
+}

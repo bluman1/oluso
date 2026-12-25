@@ -1,0 +1,713 @@
+{
+ "scan": {
+  "found": {
+   "frameworks": [
+    "express"
+   ],
+   "hosting": [],
+   "payments": [],
+   "messaging": [
+    "twilio"
+   ],
+   "sessions": [
+    "express-session"
+   ]
+  },
+  "session_keys": [
+   "connect.sid"
+  ],
+  "routes": [
+   {
+    "use": "redeem",
+    "path": "/api/coupons/redeem",
+    "methods": [
+     "POST"
+    ],
+    "at": "src/routes/api.js:5"
+   },
+   {
+    "use": "password-reset",
+    "path": "/auth/password/forgot",
+    "methods": [
+     "GET",
+     "POST"
+    ],
+    "at": "src/routes/auth.js:7"
+   },
+   {
+    "use": "sign-up",
+    "path": "/auth/register",
+    "methods": [
+     "POST"
+    ],
+    "at": "src/routes/auth.js:6"
+   },
+   {
+    "use": "sign-in",
+    "path": "/auth/login",
+    "methods": [
+     "POST"
+    ],
+    "at": "src/routes/auth.js:5"
+   },
+   {
+    "use": "payout-account",
+    "path": "/api/payouts/bank-accounts",
+    "methods": [
+     "POST"
+    ],
+    "at": "src/routes/payouts.js:5"
+   },
+   {
+    "use": "payouts",
+    "path": "/api/payouts",
+    "methods": [
+     "POST"
+    ],
+    "at": "src/routes/payouts.js:4"
+   },
+   {
+    "use": "transfers",
+    "path": "/api/transfers",
+    "methods": [
+     "POST"
+    ],
+    "at": "src/routes/api.js:6"
+   },
+   {
+    "use": "contact",
+    "path": "/contact",
+    "methods": [
+     "POST"
+    ],
+    "at": "src/app.js:12"
+   },
+   {
+    "use": "messages",
+    "path": "/api/users/{userId}/messages",
+    "methods": [
+     "POST"
+    ],
+    "at": "src/routes/api.js:8"
+   },
+   {
+    "use": "search",
+    "path": "/api/search",
+    "methods": [
+     "GET"
+    ],
+    "at": "src/routes/api.js:7"
+   }
+  ],
+  "unresolved": [
+   {
+    "use": "sign-in",
+    "path": "/login",
+    "at": "src/routes/admin.js:4",
+    "why": "prefix"
+   }
+  ],
+  "other": [
+   {
+    "path": "/api/files",
+    "methods": [
+     "GET"
+    ],
+    "at": "src/routes/api.js:10"
+   },
+   {
+    "path": "/auth/login",
+    "methods": [
+     "GET"
+    ],
+    "at": "src/routes/auth.js:4"
+   },
+   {
+    "path": "/auth/sign-up-preferences",
+    "methods": [
+     "PUT"
+    ],
+    "at": "src/routes/auth.js:10"
+   },
+   {
+    "path": "/health",
+    "methods": [
+     "GET"
+    ],
+    "at": "src/app.js:14"
+   }
+  ],
+  "truncated": false
+ },
+ "policy": {
+  "version": "discovered-1",
+  "description": "Written by oluso-shield init from the routes it found in the app. Starts in shadow mode. Check each route's path, and report the outcomes this policy names (the X-Oluso-Outcome header or your adapter's outcome attribute). Then replay your logs with python -m oluso.replay and enforce one route at a time.",
+  "mode": "shadow",
+  "session_keys": [
+   "connect.sid"
+  ],
+  "address_flag_verdict": "challenge",
+  "routes": [
+   {
+    "name": "messages",
+    "path_prefix": "/api/users/{userId}/messages",
+    "action": "message",
+    "methods": [
+     "POST"
+    ],
+    "description": "Where one user messages another. Found at src/routes/api.js:8."
+   },
+   {
+    "name": "payout-account",
+    "path_prefix": "/api/payouts/bank-accounts",
+    "action": "payout_account",
+    "methods": [
+     "POST"
+    ],
+    "description": "Where a bank account or card for payouts is added. Found at src/routes/payouts.js:5."
+   },
+   {
+    "name": "password-reset",
+    "path_prefix": "/auth/password/forgot",
+    "action": "reset",
+    "methods": [
+     "POST"
+    ],
+    "description": "Where a reset request posts. Found at src/routes/auth.js:7."
+   },
+   {
+    "name": "redeem",
+    "path_prefix": "/api/coupons/redeem",
+    "action": "redeem",
+    "methods": [
+     "POST"
+    ],
+    "description": "Where a coupon, voucher, or gift card code is applied. Found at src/routes/api.js:5."
+   },
+   {
+    "name": "transfers",
+    "path_prefix": "/api/transfers",
+    "action": "transfer",
+    "methods": [
+     "POST"
+    ],
+    "description": "Where money moves between accounts or out of one. Found at src/routes/api.js:6."
+   },
+   {
+    "name": "sign-up",
+    "path_prefix": "/auth/register",
+    "action": "signup",
+    "methods": [
+     "POST"
+    ],
+    "description": "Where your sign-up form posts. Found at src/routes/auth.js:6."
+   },
+   {
+    "name": "payouts",
+    "path_prefix": "/api/payouts",
+    "action": "payout",
+    "methods": [
+     "POST"
+    ],
+    "description": "Where a seller or user withdraws their balance. Found at src/routes/payouts.js:4."
+   },
+   {
+    "name": "search",
+    "path_prefix": "/api/search",
+    "action": "search",
+    "methods": [
+     "GET"
+    ],
+    "description": "Your search. Found at src/routes/api.js:7."
+   },
+   {
+    "name": "sign-in",
+    "path_prefix": "/auth/login",
+    "action": "login",
+    "methods": [
+     "POST"
+    ],
+    "description": "Where your sign-in form posts. Found at src/routes/auth.js:5."
+   },
+   {
+    "name": "contact",
+    "path_prefix": "/contact",
+    "action": "contact",
+    "methods": [
+     "POST"
+    ],
+    "description": "Where a contact message is posted. Found at src/app.js:12."
+   },
+   {
+    "name": "decoy",
+    "path_prefix": "/admin-backup/",
+    "decoy": true,
+    "description": "A path no real user visits. Link it from nowhere; anyone who asks for it is scanning."
+   }
+  ],
+  "actions": {
+   "default": {
+    "description": "Every route no other action covers.",
+    "challenge_at": 60,
+    "block_at": 100,
+    "limits": [
+     {
+      "name": "not-found-surge",
+      "by": "all",
+      "max": 60,
+      "window": 600,
+      "outcome": "not_found",
+      "verdict": "challenge",
+      "min_failure_ratio": 0.5,
+      "description": "The whole site answering not found far more than usual."
+     }
+    ]
+   },
+   "redeem": {
+    "description": "Applying a code. Report invalid_code when it doesn't exist. Name the code's body field in KEY_FIELDS (code).",
+    "limits": [
+     {
+      "name": "redeem-ip-invalid",
+      "by": "ip",
+      "max": 10,
+      "window": 3600,
+      "outcome": "invalid_code",
+      "verdict": "challenge",
+      "flag_ttl": 3600,
+      "description": "Codes from one address that don't exist."
+     },
+     {
+      "name": "redeem-session-invalid",
+      "by": "session",
+      "max": 5,
+      "window": 3600,
+      "outcome": "invalid_code",
+      "verdict": "challenge",
+      "description": "Codes in one session that don't exist."
+     },
+     {
+      "name": "redeem-client-spread",
+      "by": "fingerprint_ips",
+      "max": 10,
+      "window": 3600,
+      "outcome": "invalid_code",
+      "verdict": "block",
+      "flag_ttl": 3600,
+      "min_failure_ratio": 0.8,
+      "description": "One client setup trying codes from many addresses, nearly all of them wrong: a code guesser on rotating proxies."
+     },
+     {
+      "name": "redeem-code-tries",
+      "by": "code",
+      "max": 20,
+      "window": 3600,
+      "verdict": "challenge",
+      "description": "One code tried very often. A code shared online draws many people, so this only challenges."
+     },
+     {
+      "name": "redeem-surge",
+      "by": "all",
+      "max": 50,
+      "window": 600,
+      "outcome": "invalid_code",
+      "verdict": "challenge",
+      "surge_factor": 5,
+      "baseline_windows": 144,
+      "description": "Wrong codes far above the usual rate."
+     }
+    ]
+   },
+   "reset": {
+    "description": "Password reset requests, which send an email or a text.",
+    "challenge_at": 50,
+    "block_at": 90,
+    "weights": {
+     "unread_input": 90
+    },
+    "limits": [
+     {
+      "name": "reset-ip",
+      "by": "ip",
+      "max": 5,
+      "window": 3600,
+      "verdict": "challenge",
+      "description": "Reset requests from one address."
+     },
+     {
+      "name": "reset-account",
+      "by": "target",
+      "max": 3,
+      "window": 3600,
+      "verdict": "challenge",
+      "description": "Reset requests for one account."
+     },
+     {
+      "name": "reset-surge",
+      "by": "all",
+      "max": 30,
+      "window": 3600,
+      "verdict": "challenge",
+      "surge_factor": 5,
+      "baseline_windows": 168,
+      "description": "Reset requests far above the usual rate."
+     }
+    ]
+   },
+   "signup": {
+    "description": "Account creation. Fields that would make the new account an admin are refused.",
+    "challenge_at": 50,
+    "block_at": 90,
+    "weights": {
+     "unread_input": 90
+    },
+    "forbidden_fields": [
+     "is_admin",
+     "is_staff",
+     "is_superuser",
+     "role",
+     "permissions"
+    ],
+    "limits": [
+     {
+      "name": "signup-ip",
+      "by": "ip",
+      "max": 5,
+      "window": 3600,
+      "verdict": "challenge",
+      "description": "Sign-ups from one address."
+     },
+     {
+      "name": "signup-surge",
+      "by": "all",
+      "max": 30,
+      "window": 3600,
+      "verdict": "challenge",
+      "surge_factor": 5,
+      "baseline_windows": 168,
+      "description": "Sign-ups far above the usual rate."
+     }
+    ]
+   },
+   "login": {
+    "description": "Sign-in. Report failure in the response status (401) or with the outcome header when your form re-renders with 200.",
+    "challenge_at": 50,
+    "block_at": 90,
+    "weights": {
+     "unread_input": 90
+    },
+    "limits": [
+     {
+      "name": "login-ip-failures",
+      "by": "ip",
+      "max": 10,
+      "window": 900,
+      "outcome": "failure",
+      "verdict": "challenge",
+      "description": "Failed sign-ins from one address."
+     },
+     {
+      "name": "login-ip-burst",
+      "by": "ip",
+      "max": 30,
+      "window": 300,
+      "verdict": "challenge",
+      "flag_ttl": 3600,
+      "passable": true,
+      "description": "Sign-in attempts from one address, failed or not."
+     },
+     {
+      "name": "login-ip-pace",
+      "by": "ip",
+      "max": 5,
+      "window": 10,
+      "verdict": "challenge",
+      "passable": true,
+      "people_only": true,
+      "description": "Requests to sign in from one address within ten seconds: a script, or many people at once. Every POST under the sign-in path counts, so raise max if a sign-in takes several. Passable, and it sets no flag, because an office can trip it."
+     },
+     {
+      "name": "login-session-pace",
+      "by": "session",
+      "max": 4,
+      "window": 10,
+      "verdict": "challenge",
+      "flag_ttl": 600,
+      "passable": true,
+      "people_only": true,
+      "description": "Requests to sign in from one session within ten seconds, faster than a person retypes a password. Every POST under the sign-in path counts, so raise max if a sign-in takes several."
+     },
+     {
+      "name": "login-accounts-per-ip",
+      "by": "ip",
+      "max": 10,
+      "window": 3600,
+      "distinct": "target",
+      "outcome": "failure",
+      "verdict": "challenge",
+      "flag_ttl": 3600,
+      "min_failure_ratio": 0.8,
+      "description": "One address failing on many different accounts, nearly every account it tries: credential stuffing."
+     },
+     {
+      "name": "login-client-spread",
+      "by": "fingerprint_ips",
+      "max": 10,
+      "window": 3600,
+      "outcome": "failure",
+      "verdict": "block",
+      "flag_ttl": 3600,
+      "min_failure_ratio": 0.8,
+      "description": "One client setup failing from many addresses, nearly every time: a password spray over proxies."
+     },
+     {
+      "name": "login-account-spread",
+      "by": "target_ips",
+      "max": 5,
+      "window": 3600,
+      "outcome": "failure",
+      "verdict": "challenge",
+      "description": "One account failing from many addresses."
+     },
+     {
+      "name": "login-account-day",
+      "by": "target",
+      "max": 20,
+      "window": 86400,
+      "outcome": "failure",
+      "verdict": "challenge",
+      "description": "One account failing all day."
+     },
+     {
+      "name": "login-surge",
+      "by": "all",
+      "max": 30,
+      "window": 600,
+      "outcome": "failure",
+      "verdict": "challenge",
+      "min_failure_ratio": 0.7,
+      "description": "The whole sign-in form failing far more than usual."
+     }
+    ]
+   },
+   "payout_account": {
+    "description": "Adding a place to send money. An account needs trust tier 3 to add one.",
+    "min_trust": 3,
+    "below_trust": "hold",
+    "limits": [
+     {
+      "name": "payout-account-session",
+      "by": "session",
+      "max": 3,
+      "window": 86400,
+      "verdict": "hold",
+      "description": "Payout accounts added in one session in a day."
+     }
+    ]
+   },
+   "payout": {
+    "description": "Withdrawals. An account needs trust tier 2 (see TRUST_PROVIDER) to withdraw; below it the request is held.",
+    "min_trust": 2,
+    "below_trust": "hold",
+    "limits": [
+     {
+      "name": "payout-race-session",
+      "by": "session",
+      "max": 3,
+      "window": 2,
+      "verdict": "block",
+      "flag_ttl": 600,
+      "description": "Withdrawals from one session within two seconds."
+     },
+     {
+      "name": "payout-session-day",
+      "by": "session",
+      "max": 5,
+      "window": 86400,
+      "verdict": "hold",
+      "description": "Withdrawals from one session in a day."
+     }
+    ]
+   },
+   "transfer": {
+    "description": "Moving money. A burst of the same request in two seconds is a race that tries to spend one balance twice.",
+    "limits": [
+     {
+      "name": "transfer-race",
+      "by": "ip",
+      "max": 3,
+      "window": 2,
+      "verdict": "challenge",
+      "flag_ttl": 600,
+      "description": "Transfers from one address within two seconds."
+     },
+     {
+      "name": "transfer-race-session",
+      "by": "session",
+      "max": 3,
+      "window": 2,
+      "verdict": "block",
+      "flag_ttl": 600,
+      "description": "Transfers from one session within two seconds."
+     },
+     {
+      "name": "transfer-session-day",
+      "by": "session",
+      "max": 20,
+      "window": 86400,
+      "verdict": "hold",
+      "description": "Transfers from one session in a day."
+     }
+    ]
+   },
+   "contact": {
+    "description": "Posting a contact message.",
+    "limits": [
+     {
+      "name": "contact-session",
+      "by": "session",
+      "max": 3,
+      "window": 600,
+      "verdict": "challenge",
+      "description": "Contact messages from one session in ten minutes."
+     },
+     {
+      "name": "contact-ip",
+      "by": "ip",
+      "max": 3,
+      "window": 600,
+      "verdict": "challenge",
+      "passable": true,
+      "description": "Contact messages from one address in ten minutes."
+     }
+    ]
+   },
+   "message": {
+    "description": "Messages between users. Name the recipient's body field in KEY_FIELDS (recipient).",
+    "limits": [
+     {
+      "name": "message-session",
+      "by": "session",
+      "max": 20,
+      "window": 600,
+      "verdict": "challenge",
+      "description": "Messages from one session in ten minutes."
+     },
+     {
+      "name": "message-recipients-per-session",
+      "by": "session",
+      "max": 20,
+      "window": 3600,
+      "distinct": "recipient",
+      "verdict": "challenge",
+      "description": "One account messaging many different people."
+     },
+     {
+      "name": "message-recipients-per-ip",
+      "by": "ip",
+      "max": 40,
+      "window": 3600,
+      "distinct": "recipient",
+      "verdict": "challenge",
+      "flag_ttl": 3600,
+      "description": "One address messaging many different people."
+     }
+    ]
+   },
+   "search": {
+    "description": "Search, which costs more to serve than a page.",
+    "limits": [
+     {
+      "name": "search-ip",
+      "by": "ip",
+      "max": 60,
+      "window": 60,
+      "verdict": "challenge",
+      "passable": true,
+      "description": "Searches per minute from one address."
+     },
+     {
+      "name": "search-session",
+      "by": "session",
+      "max": 120,
+      "window": 600,
+      "verdict": "challenge",
+      "description": "Searches from one session in ten minutes."
+     }
+    ]
+   }
+  },
+  "global_limits": [
+   {
+    "name": "not-found-spray",
+    "by": "ip",
+    "max": 20,
+    "window": 600,
+    "outcome": "not_found",
+    "verdict": "challenge",
+    "flag_ttl": 3600,
+    "description": "One address asking for many pages that don't exist: a scanner."
+   },
+   {
+    "name": "client-not-found-spread",
+    "by": "fingerprint_ips",
+    "max": 30,
+    "window": 3600,
+    "outcome": "not_found",
+    "verdict": "challenge",
+    "min_failure_ratio": 0.3,
+    "description": "One client setup missing pages from many addresses, nearly every time: a scanner on rotating proxies."
+   },
+   {
+    "name": "ip-rate",
+    "by": "ip",
+    "max": 120,
+    "window": 60,
+    "verdict": "challenge",
+    "passable": true,
+    "assets_as_one": 5,
+    "description": "Requests per minute from one address, with five images, scripts, or other page assets counting as one. Passable, because a carrier or office address carries many people."
+   },
+   {
+    "name": "many-tools",
+    "by": "ip",
+    "max": 4,
+    "window": 3600,
+    "distinct": "fingerprint",
+    "outcome": "not_found",
+    "verdict": "challenge",
+    "flag_ttl": 86400,
+    "description": "Several different clients missing pages from one address: one machine running several tools."
+   },
+   {
+    "name": "server-error-spray",
+    "by": "ip",
+    "max": 10,
+    "window": 600,
+    "outcome": "error",
+    "verdict": "challenge",
+    "min_failure_ratio": 0.5,
+    "description": "One address causing server errors over and over: someone probing for a weak spot."
+   },
+   {
+    "name": "session-clone",
+    "by": "session_clients",
+    "max": 1,
+    "window": 3600,
+    "verdict": "challenge",
+    "description": "A signed-in session used by two different programs, such as a cookie copied from a browser into a script."
+   }
+  ],
+  "keys": {
+   "code": {
+    "description": "The coupon, voucher, or gift card code."
+   },
+   "recipient": {
+    "description": "The user a message is sent to."
+   }
+  },
+  "outcomes": {
+   "invalid_code": "failure"
+  }
+ },
+ "report": "Found      Express, Twilio, express-session\nRoutes     10 to limit, 1 to check, 4 others\n  redeem          POST  /api/coupons/redeem           src/routes/api.js:5\n  password-reset  POST  /auth/password/forgot         src/routes/auth.js:7\n  sign-up         POST  /auth/register                src/routes/auth.js:6\n  sign-in         POST  /auth/login                   src/routes/auth.js:5\n  payout-account  POST  /api/payouts/bank-accounts    src/routes/payouts.js:5\n  payouts         POST  /api/payouts                  src/routes/payouts.js:4\n  transfers       POST  /api/transfers                src/routes/api.js:6\n  contact         POST  /contact                      src/app.js:12\n  messages        POST  /api/users/{userId}/messages  src/routes/api.js:8\n  search          GET   /api/search                   src/routes/api.js:7\nTo check\n  sign-in               /login                        src/routes/admin.js:4, prefix set at run time\nSessions   connect.sid\nWrote      oluso-policy.json, in shadow mode\nNext       Wire it in: https://github.com/bluman1/oluso/blob/main/clients/js/README.md#express\n           Report outcomes: https://github.com/bluman1/oluso#6-tell-oluso-how-each-request-went\n           To check: add those routes by hand\n"
+}

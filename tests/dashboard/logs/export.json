@@ -1,0 +1,31 @@
+﻿[
+  {
+    "insertId": "i0",
+    "severity": "WARNING",
+    "textPayload": "oluso {\"ts\":1766613600.123,\"reference\":\"r00025\",\"host\":\"api.example.com\",\"method\":\"POST\",\"path\":\"/signup\",\"ip\":\"192.0.2.44\",\"country\":\"IN\",\"asn\":64503,\"route\":\"sign-up\",\"action\":\"signup\",\"verdict\":\"allow\",\"enforced\":false,\"score\":10,\"signals\":[],\"limits\":[],\"trust\":null,\"fingerprint\":\"fp04\",\"policy\":\"store-2\",\"rulepack\":\"generic-2026.12\",\"rulepack_digest\":\"0123456789ab\",\"passable\":false,\"shadow_rules\":[\"disposable-mail-domain\"]}"
+  },
+  {
+    "insertId": "i1",
+    "severity": "WARNING",
+    "textPayload": "oluso {\"ts\":1766613630.123,\"reference\":\"r00026\",\"host\":\"api.example.com\",\"method\":\"POST\",\"path\":\"/signup\",\"ip\":\"192.0.2.44\",\"country\":\"IN\",\"asn\":64503,\"route\":\"sign-up\",\"action\":\"signup\",\"verdict\":\"allow\",\"enforced\":false,\"score\":10,\"signals\":[],\"limits\":[],\"trust\":null,\"fingerprint\":\"fp05\",\"policy\":\"store-2\",\"rulepack\":\"generic-2026.12\",\"rulepack_digest\":\"0123456789ab\",\"passable\":false,\"shadow_rules\":[\"disposable-mail-domain\"]}"
+  },
+  {
+    "insertId": "i2",
+    "severity": "WARNING",
+    "textPayload": "oluso {\"ts\":1766613660.123,\"reference\":\"r00027\",\"host\":\"api.example.com\",\"method\":\"POST\",\"path\":\"/signup\",\"ip\":\"192.0.2.44\",\"country\":\"IN\",\"asn\":64503,\"route\":\"sign-up\",\"action\":\"signup\",\"verdict\":\"allow\",\"enforced\":false,\"score\":10,\"signals\":[],\"limits\":[],\"trust\":null,\"fingerprint\":\"fp06\",\"policy\":\"store-2\",\"rulepack\":\"generic-2026.12\",\"rulepack_digest\":\"0123456789ab\",\"passable\":false,\"shadow_rules\":[\"disposable-mail-domain\"]}"
+  },
+  {
+    "insertId": "i3",
+    "severity": "WARNING",
+    "textPayload": "oluso {\"ts\":1766649600.123,\"reference\":\"r00028\",\"host\":\"api.example.com\",\"method\":\"GET\",\"path\":\"/admin-backup/db.sql\",\"ip\":\"192.0.2.99\",\"country\":\"GB\",\"asn\":64504,\"route\":\"decoy\",\"action\":null,\"verdict\":\"block\",\"enforced\":true,\"score\":100,\"signals\":[\"decoy\"],\"limits\":[],\"trust\":null,\"fingerprint\":\"fp00\",\"policy\":\"store-2\",\"rulepack\":\"generic-2026.12\",\"rulepack_digest\":\"0123456789ab\",\"passable\":false}"
+  },
+  {
+    "insertId": "i4",
+    "severity": "WARNING",
+    "textPayload": "oluso {\"ts\":1766653200.123,\"reference\":\"r00029\",\"host\":\"api.example.com\",\"method\":\"GET\",\"path\":\"/reviews?x=<script>alert(1)</script>&y=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"ip\":\"192.0.2.7\",\"country\":\"NG\",\"asn\":64505,\"route\":\"reviews\",\"action\":\"review\",\"verdict\":\"challenge\",\"enforced\":true,\"score\":45,\"signals\":[\"injection_probe\"],\"limits\":[],\"trust\":null,\"fingerprint\":\"fp01\",\"policy\":\"store-2\",\"rulepack\":\"generic-2026.12\",\"rulepack_digest\":\"0123456789ab\",\"passable\":true}"
+  },
+  {
+    "insertId": "x",
+    "textPayload": "GET /health 200"
+  }
+]

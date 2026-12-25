@@ -1,0 +1,88 @@
+[
+ {
+  "name": "python",
+  "logs": [
+   [
+    null,
+    "logs/python.log"
+   ]
+  ],
+  "policy": [
+   [
+    null,
+    "policies/store.json"
+   ]
+  ],
+  "before": [
+   [
+    null,
+    "policies/store-before.json"
+   ]
+  ]
+ },
+ {
+  "name": "platforms",
+  "logs": [
+   [
+    "web",
+    "logs/docker.log"
+   ],
+   [
+    "edge",
+    "logs/platform.jsonl"
+   ],
+   [
+    "worker",
+    "logs/tail.json"
+   ]
+  ],
+  "policy": [
+   [
+    "web",
+    "policies/store.json"
+   ]
+  ]
+ },
+ {
+  "name": "exports",
+  "logs": [
+   [
+    null,
+    "logs/export.json"
+   ],
+   [
+    null,
+    "logs/bracketed.log"
+   ]
+  ]
+ },
+ {
+  "name": "forged",
+  "logs": [
+   [
+    null,
+    "logs/forged.log"
+   ]
+  ]
+ },
+ {
+  "name": "bytes",
+  "logs": [
+   [
+    null,
+    "logs/bytes.log"
+   ]
+  ],
+  "show_ips": true
+ },
+ {
+  "name": "newest",
+  "logs": [
+   [
+    null,
+    "logs/python.log"
+   ]
+  ],
+  "max_events": 3
+ }
+]

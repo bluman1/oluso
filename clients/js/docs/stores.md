@@ -5,9 +5,9 @@ each instance counts on its own and a sender gets several times the limit. Pick 
 
 | Where the app runs | Store | Import |
 |---|---|---|
-| Cloudflare Workers | [Durable Objects](#cloudflare-durable-objects) | `oluso/stores/durable-object`, `oluso/cloudflare/counters` |
-| Vercel, Deno, Bun, other edge platforms | [Redis over REST](#redis-over-rest) | `oluso/stores/redis-rest` |
-| Node.js servers, AWS Lambda, Heroku, Render, Azure | [Redis over TCP](#redis-over-tcp) | `oluso/stores/redis-tcp` |
+| Cloudflare Workers | [Durable Objects](#cloudflare-durable-objects) | `oluso-shield/stores/durable-object`, `oluso-shield/cloudflare/counters` |
+| Vercel, Deno, Bun, other edge platforms | [Redis over REST](#redis-over-rest) | `oluso-shield/stores/redis-rest` |
+| Node.js servers, AWS Lambda, Heroku, Render, Azure | [Redis over TCP](#redis-over-tcp) | `oluso-shield/stores/redis-tcp` |
 | One process | Memory | |
 
 Every store gives the same answers as the Python package's `MemoryStore`, apart from the differences under
@@ -19,7 +19,7 @@ Every store gives the same answers as the Python package's `MemoryStore`, apart 
 and Vercel's marketplace Redis from Upstash both offer. It uses only `fetch`.
 
 ```js
-import { RedisRestStore } from "oluso/stores/redis-rest";
+import { RedisRestStore } from "oluso-shield/stores/redis-rest";
 
 const store = new RedisRestStore({
   url: process.env.UPSTASH_REDIS_REST_URL,
@@ -51,7 +51,7 @@ region, so read regions elsewhere don't make runs faster.
 anything else that speaks the Redis protocol.
 
 ```js
-import { RedisStore } from "oluso/stores/redis-tcp";
+import { RedisStore } from "oluso-shield/stores/redis-tcp";
 
 const store = new RedisStore({ url: process.env.REDIS_URL });
 ```
@@ -78,8 +78,8 @@ const store = new RedisStore({ url: process.env.REDIS_URL });
 Export the class from your Worker's main module, and pass its binding to the store.
 
 ```js
-import { DurableObjectStore } from "oluso/stores/durable-object";
-export { OlusoCounters } from "oluso/cloudflare/counters";
+import { DurableObjectStore } from "oluso-shield/stores/durable-object";
+export { OlusoCounters } from "oluso-shield/cloudflare/counters";
 
 export default {
   async fetch(request, env) {
@@ -134,6 +134,31 @@ More shards help the rest.
 stops when nothing is left. See
 [Durable Objects pricing](https://developers.cloudflare.com/durable-objects/platform/pricing/).
 
+### Share one store between Workers
+
+Several Workers, each in front of its own site with its own policy, can keep their counters in one Worker's Durable
+Objects. An address caught on one site then counts as
+[caught on the others](../../../docs/spread-attacks.md#caught-on-another-site), and each site still counts its own
+requests. Choose one Worker to hold the objects, leave its config as above, and name it in the others' `script_name`:
+
+```jsonc
+// wrangler.jsonc of each other Worker
+"durable_objects": { "bindings": [
+  { "name": "OLUSO_COUNTERS", "class_name": "OlusoCounters", "script_name": "shop" }] }
+```
+
+- List each site in its policy's `hosts`, and set `caught_elsewhere`. Every key names its site, so counters stay apart.
+  Two policies that list no hosts share one name, and their counters mix.
+- Give every Worker the same `shards` and `name`. With different ones, they look for an address in different objects.
+- Deploy the Worker that holds the objects first, and again before the others when you upgrade Oluso. Its code is what
+  runs in the objects.
+- Don't delete that Worker. Its counters go with it, and the other Workers' stores fail until they bind another.
+- When a Worker already has objects of its own, keep its `export { OlusoCounters }` and its migration. Removing the
+  class takes a migration that deletes it. The old objects empty themselves as their rows expire.
+- The Workers share the objects' capacity. With about ten limits in a policy, one request calls most of the 16 objects,
+  and the busiest of them twice, or up to three times when Oluso stops the request. Plan for about 330 requests a
+  second over all the sites together, so that a scan fits too.
+
 ## Share a Redis with Python
 
 Both Redis stores write the same keys, members, scores, expiry times, and flags as `RedisStore` in the Python package.
@@ -144,7 +169,8 @@ database and prefix. The default prefix is the same.
 
 `run` throws a `StoreError`. Its `kind` is `timeout`, `network`, `status`, `redis`, `response`, or `request`. The
 message never holds a key or a password. `cause` can, so take care where you log it. The caller decides whether to
-let the request through.
+let the request through. A `Runtime` lets it through when `FAIL_OPEN` is on, its default, and after three failed
+checks within ten seconds it leaves the store alone for five seconds. A failed record doesn't count toward the three.
 
 A run that fails may have done some of its work. Redis keeps what the script did before the failing operation. With
 Durable Objects, each object does all of its part or none, but one object can finish while another fails.

@@ -18,6 +18,8 @@ final class Oluso_Plugin
         'max_body' => 'OLUSO_MAX_BODY',
         'outcome_header' => 'OLUSO_OUTCOME_HEADER',
     ];
+    /** What to send for an action that the policy may be too old to have: the strictest one it had for the request. */
+    private const OLDER_ACTIONS = ['mixed_form' => 'login', 'page_password' => 'login', 'edit_verified' => 'edit'];
 
     private static ?Oluso\Exchange $exchange = null;
 
@@ -46,7 +48,7 @@ final class Oluso_Plugin
             error_log('oluso: ' . $error->getMessage()); // about the settings, before any request is read
             return;
         }
-        $request = Oluso\HttpRequest::fromGlobals($client->setting('max_body'));
+        $request = Oluso_Request::prepare(Oluso\HttpRequest::fromGlobals($client->setting('max_body')));
         try {
             $request['client_ip'] = (string) apply_filters('oluso_client_ip', $request['client_ip'], $request);
         } catch (Throwable $error) {
@@ -79,11 +81,17 @@ final class Oluso_Plugin
         }
     }
 
-    /** WordPress shows the sign-in form again with a 200, so the status alone doesn't say it failed. */
+    /**
+     * WordPress shows the sign-in form again with a 200, so the status alone doesn't say it failed. Where the policy
+     * takes every post for a sign-in, that action's limits count failure. Anywhere else, such as admin-ajax.php, only
+     * an outcome of its own says that this was a sign-in. It counts as failure when the policy is older than the name.
+     */
     public static function login_failed(): void
     {
         if (self::$exchange !== null && self::$exchange->outcome() === null) {
-            self::$exchange->setOutcome('failure');
+            $expected = in_array(Oluso_Request::script(), ['wp-login.php', 'xmlrpc.php'], true)
+                || (Oluso_WooCommerce::form()[0] ?? null) === 'login';
+            self::$exchange->setOutcome($expected ? 'failure' : 'sign_in_failed', $expected ? null : 'failure');
         }
     }
 
@@ -95,7 +103,12 @@ final class Oluso_Plugin
                 $settings[$name] = constant($constant);
             }
         }
-        $settings['action'] = static fn (array $request): mixed => apply_filters('oluso_action', null, $request);
+        $settings['action'] = static function (array $request): mixed {
+            $action = apply_filters('oluso_action', self::action($request), $request);
+            return is_string($action) && isset(self::OLDER_ACTIONS[$action])
+                ? [$action, self::OLDER_ACTIONS[$action]] : $action;
+        };
+        $settings['not_actions'] = static fn (array $request): array => Oluso_Request::not_actions();
         $settings['target'] = static fn (array $request): mixed => apply_filters('oluso_target', self::target(), $request);
         $settings['keys'] = static fn (array $request): mixed => apply_filters('oluso_keys', [], $request);
         $settings['account'] = static fn (array $request): mixed => apply_filters('oluso_account', null, $request);
@@ -103,10 +116,37 @@ final class Oluso_Plugin
         return $settings;
     }
 
-    /** The account a sign-in or password reset names, in the fields WordPress uses. */
+    /**
+     * The policy action for a request that its path doesn't identify, or null. The sender picks the fields, so a form
+     * with limits comes before the action that loosens the checks, and that one needs an editor who is signed in.
+     */
+    private static function action(array $request): ?string
+    {
+        try {
+            $form = Oluso_WooCommerce::form();
+            if ($form !== null) {
+                return $form[0];
+            }
+            if (Oluso_Request::names_two_things()) {
+                return 'mixed_form';
+            }
+            if (Oluso_Request::opens_protected_page()) {
+                return 'page_password';
+            }
+            if (Oluso_Request::is_editor() && Oluso_Request::saves((string) ($request['url'] ?? ''))) {
+                return 'edit_verified';
+            }
+        } catch (Throwable $error) { // the check goes on: a hook that throws would let the request through unchecked
+            error_log('oluso: could not name the action: ' . get_class($error));
+        }
+        return null;
+    }
+
+    /** The account a sign-in, password reset, or registration names, in the fields WordPress and WooCommerce use. */
     private static function target(): ?string
     {
-        foreach (['log', 'user_login'] as $field) {
+        $account = Oluso_WooCommerce::form()[1] ?? null;
+        foreach ($account === null ? ['log', 'user_login'] : [$account] as $field) {
             if (isset($_POST[$field]) && is_string($_POST[$field]) && $_POST[$field] !== '') {
                 return $_POST[$field];
             }

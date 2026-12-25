@@ -15,6 +15,7 @@ runs, follow [AGENTS.md](AGENTS.md).
 
 - [Where it runs](#where-it-runs)
 - [How Oluso decides](#how-oluso-decides)
+- [Next to an edge firewall or a challenge service](#next-to-an-edge-firewall-or-a-challenge-service)
 - [Set up Oluso](#set-up-oluso)
 - [Before you call it done](#before-you-call-it-done)
 - [Common mistakes](#common-mistakes)
@@ -31,11 +32,11 @@ other language asks the sidecar, a small Oluso server that runs beside it.
 
 | Where the app runs | How Oluso runs | Use | Setup |
 |---|---|---|---|
-| Cloudflare Workers, Hono on Workers included | In the Worker, with counters in Durable Objects | `withOluso` from `oluso/cloudflare` | [Workers](clients/js/docs/platforms.md#cloudflare-workers) |
-| Vercel, or Next.js on any host | In `proxy.js` and the route handlers | `olusoProxy` and `olusoRoute` from `oluso/next` | [Next.js](clients/js/docs/platforms.md#vercel-and-nextjs) |
-| Netlify | In the function | `guard` from `oluso/fetch` | [Netlify](clients/js/docs/platforms.md#netlify) |
-| Deno, Bun, Hono, or another fetch handler | In the handler | `guard` from `oluso/fetch` | [Fetch handlers](clients/js/docs/platforms.md#fetch-handlers) |
-| Node.js servers on Heroku, Render, Fly.io, Railway, Azure App Service, Google Cloud Run, or AWS EC2 and ECS | In the app, as Express, Fastify, or `node:http` middleware | `oluso/express`, `oluso/fastify`, or `oluso/http` | [Node.js servers](clients/js/docs/platforms.md#nodejs-servers) |
+| Cloudflare Workers, Hono on Workers included | In the Worker, with counters in Durable Objects | `withOluso` from `oluso-shield/cloudflare` | [Workers](clients/js/docs/platforms.md#cloudflare-workers) |
+| Vercel, or Next.js on any host | In `proxy.js` and the route handlers | `olusoProxy` and `olusoRoute` from `oluso-shield/next` | [Next.js](clients/js/docs/platforms.md#vercel-and-nextjs) |
+| Netlify | In the function | `guard` from `oluso-shield/fetch` | [Netlify](clients/js/docs/platforms.md#netlify) |
+| Deno, Bun, Hono, or another fetch handler | In the handler | `guard` from `oluso-shield/fetch` | [Fetch handlers](clients/js/docs/platforms.md#fetch-handlers) |
+| Node.js servers on Heroku, Render, Fly.io, Railway, Azure App Service, Google Cloud Run, or AWS EC2 and ECS | In the app, as Express, Fastify, or `node:http` middleware | `oluso-shield/express`, `oluso-shield/fastify`, or `oluso-shield/http` | [Node.js servers](clients/js/docs/platforms.md#nodejs-servers) |
 | Django | In the app, as middleware | `oluso.contrib.django.OlusoMiddleware` | [Django](docs/adapters.md#django) |
 | Flask, Bottle, Pyramid, Falcon, or any WSGI app | In the app, around the WSGI callable | `oluso.contrib.wsgi.OlusoWSGI` | [WSGI](docs/adapters.md#wsgi) |
 | FastAPI, Starlette, Litestar, Quart, or any ASGI app | In the app, around the ASGI app | `oluso.contrib.asgi.OlusoASGI` | [ASGI](docs/adapters.md#asgi) |
@@ -79,11 +80,26 @@ Each route is either `human` (pages, sign-in, sign-up, checkout) or `machine` (p
 callbacks, partner APIs). Machine routes skip the browser checks and the global per-address limits, because one
 provider sends everyone's traffic from a few addresses, and they accept calls only from the networks they list.
 
+## Next to an edge firewall or a challenge service
+
+An edge firewall or bot service sees each request before the app does, and it is the cheap place to drop floods and
+networks already known to be bad. It doesn't see whether a sign-in failed, which account or card a request named, or
+what the account has proved. Oluso runs inside the app, so it counts those outcomes and keys against the app's own
+routes. Keep the edge rules in place, and give Oluso the client address and country the edge forwards
+([step 5](#5-get-the-clients-address-right)).
+
+A challenge service such as Cloudflare Turnstile, hCaptcha, or Google reCAPTCHA judges whether a browser looks like a
+person. Oluso decides when to ask. Name the service in the policy, and Oluso shows its widget in place of the
+proof-of-work puzzle. A pass from it lifts only the challenges that could be a person's bad luck
+([Challenge providers](docs/adapters.md#challenge-providers)).
+
 ## Set up Oluso
 
 ### 1. Find these in the app
 
-Look these up in the codebase before you write anything. Later steps use each answer.
+Look these up in the codebase before you write anything. Later steps use each answer. Step 3's `init` finds the
+framework, the hosting, and most of the routes and webhooks from the source; confirm what it finds, and look up the
+rest.
 
 | Find | Why | Used in |
 |---|---|---|
@@ -97,28 +113,29 @@ Look these up in the codebase before you write anything. Later steps use each an
 
 ### 2. Install it
 
-Install from GitHub, as shown here. The names `oluso` on the npm registry and on PyPI belong to unrelated packages, so
-`npm install oluso` and `pip install oluso` install someone else's code. Each command installs the release tagged
-`v0.1.0`. Pin a tag in the same way when you upgrade, since `main` changes between releases.
+Install it from GitHub. The packages are named `oluso-shield`. The names `oluso` on npm and on PyPI belong to
+unrelated packages, so `npm install oluso` and `pip install oluso` install someone else's code. The commands below take
+the code on `main`. To pin a release, put its commit hash in place of `main`.
 
-For JavaScript (Workers, Next.js, Netlify, Deno, Bun, Hono, and Node.js), clone the repository next to the app and
-install the package by path. It has no dependencies. Its Node.js adapters need Node.js 22 or newer.
+For JavaScript (Workers, Next.js, Netlify, Deno, Bun, Hono, and Node.js), install it from a copy of the repository. It
+has no dependencies. Its Node.js adapters need Node.js 22 or newer.
 
 ```sh
-git clone --branch v0.1.0 https://github.com/bluman1/oluso
+git clone https://github.com/bluman1/oluso
 npm install ./oluso/clients/js
 ```
 
-For Python (Django, WSGI, and ASGI apps), install the package from GitHub. It needs Python 3.10 or newer and has no
-runtime dependencies. In a `requirements.txt`, write the line `oluso @ git+https://github.com/bluman1/oluso@v0.1.0`.
+For Python (Django, WSGI, and ASGI apps), install it with pip. It needs Python 3.10 or newer and has no runtime
+dependencies. It installs as `oluso-shield` and imports as `oluso`. In a `requirements.txt`, write the line
+`oluso-shield @ git+https://github.com/bluman1/oluso@main`.
 
 ```sh
-pip install "oluso @ git+https://github.com/bluman1/oluso@v0.1.0"
-pip install "oluso[django,redis] @ git+https://github.com/bluman1/oluso@v0.1.0"   # with the Django and Redis extras
+pip install "oluso-shield @ git+https://github.com/bluman1/oluso@main"
+pip install "oluso-shield[django,redis] @ git+https://github.com/bluman1/oluso@main"   # with the Django and Redis extras
 ```
 
-For Go, run `go get github.com/bluman1/oluso/clients/go@v0.1.0`. PHP, Laravel, and WordPress install from the cloned
-folders, as their READMEs show.
+For Go, run `go get github.com/bluman1/oluso/clients/go@main`. PHP, Laravel, and WordPress install from a copy of the
+repository, as their READMEs show.
 
 PHP, WordPress, Go, other languages, and reverse proxies also need the sidecar: the Python package, running beside
 the app. It listens on `127.0.0.1:9180`. Its settings file takes the [settings](docs/adapters.md#settings) and
@@ -130,18 +147,37 @@ echo '{"POLICY": "/etc/oluso/policy.json", "PROXY": "nginx"}' > /etc/oluso/sidec
 python -m oluso.contrib.forward_auth --settings /etc/oluso/sidecar.json
 ```
 
-Every setup uses the command-line tools in steps 3 and 8. They come with the Python package, and they don't have to
-run where the app runs: any machine with the policy file works, such as a laptop or a CI job.
+Step 3's `init` command comes with both packages: `npx oluso-shield init` runs the copy that npm installed, and `oluso-shield init` or
+`python -m oluso init` with Python. The other command-line tools (`check`, `test`, `contribute`, `update`, `paths`,
+and step 8's replay) come with the Python package. None of them has to run where the app runs: any machine with the
+app's source or the policy file works, such as a laptop or a CI job.
 
-Check: `python -m oluso --help` lists the commands `init`, `check`, `test`, `contribute`, `update`, and `paths`.
+Check: `python -m oluso --help` lists the commands `init`, `check`, `test`, `contribute`, `update`, and `paths`, and
+`npx oluso-shield init --help` prints the options of `init`.
 
 ### 3. Write the policy
 
-Start from the template for the kind of business:
+Run `init` in the app's folder. It reads the source, never runs it, and writes `oluso-policy.json` in shadow mode
+with a route for each sign-in, sign-up, password reset, one-time code, checkout, coupon, payout, export, invite, and
+form route it finds, and a `machine` route for each webhook:
+
+```sh
+npx oluso-shield init --rulepack rulepack.json      # with npm
+python -m oluso init --rulepack rulepack.json       # with Python
+```
+
+It reads Next.js, Express, Fastify, Hono, Cloudflare Workers, Django (with Django REST framework), FastAPI, and Flask
+routes, follows the prefixes they're mounted under, and finds the session cookie from the session library. It
+recognizes a WordPress or WooCommerce site from its file names, and adds
+[the paths WordPress serves](docs/templates.md#wordpress). It prints each route with the file and line it came from, the
+routes whose prefix is only known when the app runs (listed under "To check"), and links to the wiring for the framework
+it found. `--json` prints the same for an agent, `--dry-run` writes nothing, and `--dir` reads another folder.
+
+To start from a template for the kind of business instead, or to fill in what `init` didn't find:
 
 ```sh
 python -m oluso init --list
-python -m oluso init --template store --out policy.json --rulepack rulepack.json
+python -m oluso init --template store --out oluso-policy.json --rulepack rulepack.json
 ```
 
 | Template | For |
@@ -153,15 +189,19 @@ python -m oluso init --template store --out policy.json --rulepack rulepack.json
 | `wallet` | Wallets, gift cards, and payouts: account takeover, races, and payout changes. |
 | `bookings` | Tickets and bookings: held seats or slots, availability scraping, and card testing. |
 | `content` | Publishers and communities: scraping, comment spam, and newsletter abuse. |
+| `wordpress` | WordPress sites: sign-in guessing, comment spam, XML-RPC, and author lists. |
+| `woocommerce` | WooCommerce stores: everything in wordpress, and card testing. |
 
-Then edit `policy.json`:
+Then edit `oluso-policy.json`:
 
-1. Change each route's `path_prefix` to the app's real path. A route matches a path that starts with its
-   `path_prefix`, and `{name}` stands for one path segment, as in `/api/orders/{id}/pay`. Every route and action has
-   a `description` that says what it's for. Delete the routes the app doesn't have.
-2. Add a `machine` route for each caller from step 1, with the networks it calls from in `allow_networks`. Take them
-   from the provider's published list. `allow_asns` lists AS numbers instead, and works only where Oluso learns a
-   request's AS number: in a Cloudflare Worker, or from `ASN_HEADER`.
+1. Check each route's `path_prefix` against the app, or in a template, change it to the app's real path. A route
+   matches a path that starts with its `path_prefix`, and `{name}` stands for one path segment, as in
+   `/api/orders/{id}/pay`. Every route and action has a `description` that says what it's for. Delete the routes the
+   app doesn't have, and add the ones `init` listed under "To check". A template also
+   [guesses at sign-in forms](docs/templates.md#sign-in-forms-nobody-named) that no route names.
+2. Give each `machine` route the networks its caller calls from, in `allow_networks`, and add one for each caller
+   from step 1 that isn't there. Take the networks from the provider's published list. `allow_asns` lists AS numbers
+   instead, and works only where Oluso learns a request's AS number: in a Cloudflare Worker, or from `ASN_HEADER`.
 3. Put the app's own servers in `trusted_networks`.
 4. Leave `"mode": "shadow"` as it is.
 
@@ -194,9 +234,9 @@ them all.
 }
 ```
 
-Check: `python -m oluso check --policy policy.json --rulepack rulepack.json` exits with 0. Fix every error and read
-every warning. With `--json` it prints the same as JSON. The JavaScript `Runtime` also checks the policy when it's
-built, and throws `PolicyError` on a mistake.
+Check: `python -m oluso check --policy oluso-policy.json --rulepack rulepack.json` exits with 0. Fix every error and
+read every warning. With `--json` it prints the same as JSON. The JavaScript `Runtime` also checks the policy when
+it's built, and throws `PolicyError` on a mistake.
 
 ### 4. Wire it in
 
@@ -207,10 +247,10 @@ Cloudflare Workers:
 
 ```js
 // src/worker.js
-import { withOluso } from "oluso/cloudflare";
+import { withOluso } from "oluso-shield/cloudflare";
 import policy from "./oluso-policy.json";
 
-export { OlusoCounters } from "oluso/cloudflare/counters";
+export { OlusoCounters } from "oluso-shield/cloudflare/counters";
 
 export default withOluso({
   async fetch(request, env, ctx) {
@@ -226,7 +266,7 @@ Express (Fastify and `node:http` take `runtime` the same way):
 
 ```js
 // oluso.js
-import { Runtime } from "oluso/engine";
+import { Runtime } from "oluso-shield/engine";
 import policy from "./oluso-policy.json" with { type: "json" };
 
 export const runtime = new Runtime({ POLICY: policy, TARGET_SALT: process.env.OLUSO_TARGET_SALT });
@@ -234,7 +274,7 @@ export const runtime = new Runtime({ POLICY: policy, TARGET_SALT: process.env.OL
 
 ```js
 import express from "express";
-import oluso from "oluso/express";
+import oluso from "oluso-shield/express";
 import { runtime } from "./oluso.js";
 
 const app = express();
@@ -302,7 +342,7 @@ Oluso counts by address, so it must see the client's address, not a proxy's.
 | In front of the app | Settings |
 |---|---|
 | The app is a Cloudflare Worker | None. `withOluso` reads `CF-Connecting-IP` and `request.cf`. |
-| The app is on Vercel | `clientIp: forwardedFor(1)` from `oluso/next`. Use `forwardedFor(2)` behind a proxy of your own. |
+| The app is on Vercel | `clientIp: forwardedFor(1)` from `oluso-shield/next`. Use `forwardedFor(2)` behind a proxy of your own. |
 | The app is on Netlify | `clientIp: (request, context) => context.ip`, as [Netlify](clients/js/docs/platforms.md#netlify) shows. |
 | Express or Fastify behind a load balancer | The framework's own setting, such as `app.set("trust proxy", 1)`. |
 | Cloudflare, in front of a Python app | `CLIENT_IP_HEADER: "CF-Connecting-IP"`, `COUNTRY_HEADER: "CF-IPCountry"`, and Cloudflare's published address ranges in `TRUSTED_PROXIES`. |
@@ -371,14 +411,22 @@ account name.
 1. Replay the app's access logs through the policy. Oluso reads Caddy JSON logs and nginx combined logs:
 
    ```sh
-   python -m oluso.replay /var/log/nginx/access.log --policy policy.json --rulepack rulepack.json
+   python -m oluso.replay /var/log/nginx/access.log --policy oluso-policy.json --rulepack rulepack.json
    ```
 
    A labels file (`--labels`) marks known attacks and known good traffic, and the report then gives a catch rate for
    each attack and a false positive rate for each kind of good traffic. `examples/labels.example.json` shows the
    format. The report holds counts only, and shows addresses only with `--show-ips`.
 2. Let shadow run for at least a day of real traffic. Count the events by verdict and signal, and look for real
-   users among them.
+   users among them. `dashboard` builds one page from those log lines that does the counting; see
+   [The dashboard](docs/dashboard.md):
+
+   ```sh
+   python -m oluso dashboard app.log --policy oluso-policy.json
+   ```
+
+   While it runs, schedule `alert` so a burst of blocks reaches a person the same hour; see
+   [Alerts and blocklists](docs/alerts-and-blocklists.md).
 3. Report both to a person. Don't switch to `enforce` yourself. After a person approves, set `"mode": "enforce"`
    for the whole policy, or on one route at a time with the route's own `mode`.
 
@@ -404,7 +452,7 @@ account name.
 | A payment or SMS provider on a `human` route | Its webhooks get browser signals such as `no_accept_language`. | Make the route `machine`, with `allow_networks`. |
 | Testing from a trusted network | Nothing is ever logged. `trusted_networks` skips every check. | Test from another address. |
 | A large upload on sign-in or sign-up | The event has `unread_input`. Oluso reads at most `MAX_BODY` (1 MB). | Expected. The templates weight it to block on those actions. |
-| `npm install oluso` or `pip install oluso` | An unrelated package in the app. | Install from GitHub (step 2). |
+| `npm install oluso` or `pip install oluso` | An unrelated package in the app. | Install `oluso-shield` (step 2). |
 | Enforcing before measuring | Real users get 403s and 429s. | Go back to shadow and step 8. |
 
 ## Reference
@@ -413,14 +461,18 @@ account name.
 
 | Command | What it does |
 |---|---|
+| `npx oluso-shield init` or `python -m oluso init` | Reads the app in the current folder and writes `oluso-policy.json`, in shadow. `--rulepack rulepack.json` also writes an empty rule pack; `--json`, `--dry-run`, and `--dir` as in step 3. |
 | `python -m oluso init --list` | Lists the templates. |
-| `python -m oluso init --template NAME --out policy.json --rulepack rulepack.json` | Writes a starter policy, in shadow, and an empty rule pack. |
-| `python -m oluso check --policy policy.json --rulepack rulepack.json` | Validates both files. `--json` for JSON. |
-| `python -m oluso test --policy policy.json --rulepack rulepack.json` | Runs every custom rule's examples through the engine. |
+| `python -m oluso init --template NAME --out oluso-policy.json --rulepack rulepack.json` | Writes a template's starter policy, in shadow, and an empty rule pack. |
+| `python -m oluso check --policy oluso-policy.json --rulepack rulepack.json` | Validates both files. `--json` for JSON. |
+| `python -m oluso test --policy oluso-policy.json --rulepack rulepack.json` | Runs every custom rule's examples through the engine. |
 | `python -m oluso update --rulepack rulepack.json` | Shows what changed in the shipped rules after an upgrade. `--accept` takes it, after a person approves. |
 | `python -m oluso paths` | Works on the policy's `known_paths`. See [Attacks spread over many addresses](docs/spread-attacks.md). |
 | `python -m oluso contribute` | Writes one of your rules to a folder, ready to share. |
-| `python -m oluso.replay LOGS --policy policy.json` | Replays access logs through the policy. |
+| `npx oluso-shield dashboard LOG` or `python -m oluso dashboard LOG` | Writes `oluso-dashboard.html`, one page that shows the log's events by time, route, reason, and source. `--policy` adds each route's mode, and `--before` what changed since an earlier policy. See [The dashboard](docs/dashboard.md). |
+| `npx oluso-shield alert LOG --since 15m --min 100` or `python -m oluso alert ...` | Counts what Oluso flagged and exits with 3 when the blocks reach `--min`, for a scheduled alert in shadow mode. See [Alerts and blocklists](docs/alerts-and-blocklists.md). |
+| `npx oluso-shield blocklist LOG --min-blocks 50 --format cloudflare` or `python -m oluso blocklist ...` | Lists the networks Oluso blocked most, for an edge firewall: `plain`, `cloudflare`, `nginx`, or `ipset`. |
+| `python -m oluso.replay LOGS --policy oluso-policy.json` | Replays access logs through the policy. |
 | `python -m oluso.money EVENTS --rules money.json` | Replays deposits and payouts through the money rules. See [Money rules](docs/money.md). |
 | `python -m oluso.contrib.forward_auth --settings sidecar.json` | Runs the sidecar on `127.0.0.1:9180`. `--port` and `--host` change it. |
 
@@ -429,8 +481,8 @@ account name.
 In JavaScript, a `Runtime` checks a standard `Request` and records the app's answer:
 
 ```js
-import { Runtime } from "oluso/engine";
-import policy from "./policy.json" with { type: "json" };
+import { Runtime } from "oluso-shield/engine";
+import policy from "./oluso-policy.json" with { type: "json" };
 
 const runtime = new Runtime({ POLICY: policy, TARGET_SALT: process.env.OLUSO_TARGET_SALT });
 
@@ -451,7 +503,7 @@ In Python, build the engine once, then decide and record around each request:
 ```python
 from oluso import Request, build_engine
 
-engine, watcher = build_engine("policy.json")  # with the rule pack that ships with Oluso
+engine, watcher = build_engine("oluso-policy.json")  # with the rule pack that ships with Oluso
 
 def handle(method, host, path, query, headers, ip, body):
     watcher.maybe_reload()  # picks up a changed policy or rule pack
@@ -480,6 +532,8 @@ cookie, so use one of them where you can.
 | [Oluso for JavaScript](clients/js/README.md) | The JavaScript package: adapters, settings, stores, and the engine. |
 | [Adapters](docs/adapters.md) | The Python adapters, settings, responses, challenge providers, the sidecar's API, and proxy configurations. |
 | [How it works](docs/how-it-works.md) | Every signal, limit, setting, and event field. |
+| [The dashboard](docs/dashboard.md) | The page `dashboard` builds from the event log, and how to get the log from each platform. |
+| [Alerts and blocklists](docs/alerts-and-blocklists.md) | A scheduled alert while shadow mode runs, and a firewall list of the networks Oluso blocked most. |
 | [Starter policies](docs/templates.md) | What each template covers, and what the app reports to it. |
 | [Customizing](docs/customizing.md) | Your own rules, overrides, and how shared rule updates wait for review. |
 | [Attacks spread over many addresses](docs/spread-attacks.md) | Five opt-in rules for attacks that no single address gives away. |
@@ -487,6 +541,7 @@ cookie, so use one of them where you can.
 | [Coverage](docs/coverage.md) | Oluso against the OWASP list of 21 automated threats. |
 | [AI pentest agents](docs/ai-agents.md) | What an autonomous attack harness sends, and the settings that answer it. |
 | [Effectiveness](docs/effectiveness.md) | The method behind the results below. |
+| [Benchmarks](docs/benchmarks.md) | How much time Oluso adds to a request with each store, and how to rerun the timing. |
 | [Updating](docs/updating.md) | Rule pack versions, incident packs, and release steps. |
 
 Rule packs and policies are versioned JSON. Where Oluso reads them from files, it checks both every 30 seconds and
@@ -511,6 +566,28 @@ The last column comes from a later run on 28,931 requests, with the five opt-in 
 was flagged in any run. With them, the only known good requests flagged came from one address that had also sent test
 attacks, and listing that address in `trusted_networks` cleared them. [Effectiveness](docs/effectiveness.md) has the
 method and both runs.
+
+## Results on public lab datasets
+
+Replayed against [CSE-CIC-IDS2018](https://registry.opendata.aws/cse-cic-ids2018/), a public dataset of lab attacks
+with full packet captures. Everything ran against the basic template untouched, with no sign-in path or session cookie
+set.
+
+| Attack | Requests | Caught |
+|---|---|---|
+| Brute force on a sign-in form | 13,144 | 99.2% |
+| Cross-site scripting | 11,174 | 100% |
+| SQL injection | 61 | 100% |
+| HTTP floods (GoldenEye, Hulk, HOIC) | 2,913,225 | 99.94% |
+
+The dataset's scripted users browsed 340 sites, each judged as if it ran the untouched template, and 14 of their
+22,518 browser requests (0.06%) were challenged. None were blocked. On the same lab's earlier
+[CIC-IDS2017](https://www.unb.ca/cic/datasets/ids-2017.html), the untouched template caught 98.0% of a brute force, all
+of the cross-site scripting and SQL injection, and 92 of the 96 requests of a web scan from an infected machine, and it
+flagged 102 of 40,578 browser requests (0.25%). At its default thresholds,
+[Alderson](docs/effectiveness.md#alderson-on-the-same-lab-data), an open-source learned detector, flags 83% of the 2018
+browsing and 68% of 2017's.
+[Effectiveness](docs/effectiveness.md#a-public-lab-dataset) has every setup and how to rerun it.
 
 ## What Oluso doesn't do
 
@@ -538,7 +615,7 @@ method and both runs.
 | `docs/` | The reference pages listed above. |
 | `examples/` | An example policy, rule pack, labels file, and money rules. |
 | `scripts/` | The proxy check that runs nginx, Caddy, Traefik, and Envoy in Docker, and the crawler list update. |
-| `tests/` | The Python tests, and the conformance vectors that the JavaScript engine must match. |
+| `tests/` | The Python tests, the conformance vectors that the JavaScript engine must match, and the sample apps that both `init` commands are tested on. |
 
 ## Tests
 

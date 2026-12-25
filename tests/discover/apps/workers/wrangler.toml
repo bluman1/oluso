@@ -1,0 +1,2 @@
+name = "edge"
+main = "src/index.ts"

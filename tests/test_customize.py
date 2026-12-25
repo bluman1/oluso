@@ -128,7 +128,10 @@ class CheckTests(CommandCase):
 class InitTests(CommandCase):
     def test_it_writes_a_business_pack_that_has_reviewed_the_current_rules(self):
         self.ship(rule("oluso/a"))
-        code, out, _ = self.run_main("init", "--rulepack", self.path)
+        app = os.path.join(self.folder, "app")
+        os.mkdir(app)
+        code, out, _ = self.run_main("init", "--dir", app, "--out", os.path.join(self.folder, "found.json"),
+                                     "--rulepack", self.path)
         self.assertEqual(code, 0)
         self.assertIn(self.path, out)
         pack = load_rulepack(self.path)

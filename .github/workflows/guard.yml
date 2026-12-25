@@ -1,0 +1,83 @@
+# Checks what a pull request changes in the rule packs, recorded verdicts, and tests against what Oluso stops today,
+# so a change that quietly lets attacks through, flags real visitors, or hides text gets a maintainer's eyes first.
+#
+# It runs on pull_request_target, so the workflow and every script it runs come from main, never from the pull
+# request. The pull request's commits are fetched as git objects and read as data: nothing from them is checked out,
+# installed, imported, or run, and no value from the pull request is put into a shell line (they pass through env).
+# The token can read the repository and its check results and nothing else. There are no secrets.
+#
+# A maintainer who has read the findings and agrees with the change adds the guard-accepted label. That run passes.
+# A later push runs the guard again on the new commit, and the label has to be added again to accept it.
+#
+# Branch rules require this job by name, so don't rename it.
+name: Guard
+
+on:
+  pull_request_target:
+    types: [opened, synchronize, reopened, labeled, unlabeled]
+
+permissions:
+  contents: read
+  checks: read
+
+concurrency:
+  group: guard-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  guard:
+    name: Guard
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+
+      # Adding or removing some other label starts a run too. A skipped job would count as passing, so this run
+      # keeps the last finished result for the same commit instead.
+      - name: Keep the result when another label changes
+        id: earlier
+        if: >-
+          (github.event.action == 'labeled' || github.event.action == 'unlabeled')
+          && github.event.label.name != 'guard-accepted'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          HEAD: ${{ github.event.pull_request.head.sha }}
+        run: |
+          [[ "$HEAD" =~ ^[0-9a-f]{40}$ ]] || { echo "unexpected head commit id"; exit 1; }
+          result=$(gh api "repos/$REPO/commits/$HEAD/check-runs?check_name=Guard&filter=all&per_page=100" --jq \
+            '[.check_runs[] | select(.status == "completed")
+              | select(.conclusion != "skipped" and .conclusion != "cancelled")]
+             | sort_by(.completed_at) | last | .conclusion // ""')
+          echo "Last finished Guard result for this commit: ${result:-none}"
+          echo "result=$result" >> "$GITHUB_OUTPUT"
+
+      - name: Fetch the pull request as data
+        if: steps.earlier.outputs.result == ''
+        env:
+          PR: ${{ github.event.pull_request.number }}
+          HEAD: ${{ github.event.pull_request.head.sha }}
+        run: |
+          [[ "$PR" =~ ^[0-9]+$ ]] || { echo "unexpected pull request number"; exit 1; }
+          [[ "$HEAD" =~ ^[0-9a-f]{40}$ ]] || { echo "unexpected head commit id"; exit 1; }
+          git fetch --no-tags origin "+refs/pull/${PR}/head:refs/guard/head"
+          git cat-file -e "${HEAD}^{commit}" || { echo "the commit this run is for is gone"; exit 1; }
+
+      - name: Check
+        if: steps.earlier.outputs.result == ''
+        env:
+          HEAD: ${{ github.event.pull_request.head.sha }}
+        run: >-
+          python3 -I scripts/guard/check.py --base "$GITHUB_SHA" --head "$HEAD"
+          --event "$GITHUB_EVENT_PATH" --summary "$GITHUB_STEP_SUMMARY"
+
+      - name: Repeat the last result
+        if: steps.earlier.outputs.result != ''
+        env:
+          RESULT: ${{ steps.earlier.outputs.result }}
+        run: |
+          echo "Guard's last finished run on this commit ended in: $RESULT" | tee -a "$GITHUB_STEP_SUMMARY"
+          [ "$RESULT" = "success" ]

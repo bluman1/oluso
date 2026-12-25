@@ -3,13 +3,13 @@ requires = ["setuptools>=77"]
 build-backend = "setuptools.build_meta"
 
 [project]
-name = "oluso"
-version = "0.1.0"
+name = "oluso-shield"
+version = "0.0.1"
 description = "Bot and abuse protection from plain rules, counters, and per-business policies"
 readme = "README.md"
 requires-python = ">=3.10"
 license = "Apache-2.0"
-license-files = ["LICENSE"]
+license-files = ["LICENSE", "NOTICE"]
 authors = [{ name = "Michael Ogundare" }]
 dependencies = []
 classifiers = [
@@ -28,6 +28,7 @@ django = ["Django>=4.2"]
 redis = ["redis>=5"]
 
 [project.scripts]
+oluso-shield = "oluso.__main__:main"
 oluso-replay = "oluso.replay:main"
 oluso-money = "oluso.money:main"
 
@@ -35,4 +36,6 @@ oluso-money = "oluso.money:main"
 packages = ["oluso", "oluso.contrib"]
 
 [tool.setuptools.package-data]
-oluso = ["rulepacks/*.json", "rulepacks/incidents/*.json", "schema/*.json"]
+oluso = [
+    "dashboard.html", "discover.json", "reasons.json", "rulepacks/*.json", "rulepacks/incidents/*.json", "schema/*.json",
+]

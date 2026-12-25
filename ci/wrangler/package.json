@@ -1,0 +1,6 @@
+{
+  "name": "oluso-ci-wrangler",
+  "description": "The wrangler that runs the Cloudflare tests in clients/js/test on the local Workers runtime",
+  "private": true,
+  "dependencies": { "wrangler": "^4" }
+}

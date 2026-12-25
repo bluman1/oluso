@@ -69,8 +69,9 @@ async function repeat(call, memory, batches) {
     challenges.ready(config);
     if (call.call === "redeem") {
       result = false;
-      for (const { key, window } of challenges.passes(req, site, config, now)) {
-        result ||= (await store.run([["hit", key, window]], now))[0] <= config.max_uses;
+      // asset as the call gave it; undefined leaves it to the path, as Python does when it's left out.
+      for (const { key, other, window, uses } of challenges.passes(req, site, config, now, call.asset ?? undefined)) {
+        result ||= uses(...await store.run([["hit", key, window], ["count", other, window]], now)) <= config.max_uses;
       }
       runs = 0;
     } else {

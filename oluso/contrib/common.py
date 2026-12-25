@@ -392,7 +392,8 @@ class Runtime:
     # The decision
 
     def check(self, req: Request, target: Optional[str] = None, account=None,
-              action: Optional[str] = None, keys: Optional[Mapping] = None) -> Optional[Decision]:
+              action: Optional[str] = None, keys: Optional[Mapping] = None,
+              not_actions: Tuple[str, ...] = ()) -> Optional[Decision]:
         """The decision, or None when Oluso failed and FAIL_OPEN lets the request through.
 
         A request that breaks a check passes on its own. Only a store that keeps failing makes Oluso rest for a
@@ -402,8 +403,9 @@ class Runtime:
             return None
         try:
             self.watcher.maybe_reload()
+            barred = {"not_actions": tuple(not_actions)} if not_actions else {}  # an engine of the app's may not take it
             return self.engine.decide(req, action=action, target=clean_text(target), account=account,
-                                      keys=_clean_keys(keys))
+                                      keys=_clean_keys(keys), **barred)
         except StoreUnavailable:
             if not self.conf["FAIL_OPEN"]:
                 raise

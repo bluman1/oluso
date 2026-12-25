@@ -1,0 +1,8 @@
+{
+  "name": "oluso-shared-pay",
+  "main": "worker.js",
+  "compatibility_date": "2026-06-01",
+  "durable_objects": { "bindings": [
+    { "name": "OLUSO_COUNTERS", "class_name": "OlusoCounters", "script_name": "oluso-shared-shop" }] },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["OlusoCounters"] }]
+}

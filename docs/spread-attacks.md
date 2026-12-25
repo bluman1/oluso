@@ -25,20 +25,44 @@ address `verdict`, and the decision lists `caught_elsewhere`. The default is a c
 applies its own `ttl`, so sites that share a store can use different ones.
 
 - A site is a host the policy lists, as for [limits](how-it-works.md#limits). Services with their own policies share
-  what they catch when they use the same Redis (with the same prefix) or the same SQLite file, and each turns this on.
-  Each policy has to list its hosts, because two policies with no hosts count as one site.
+  what they catch when they use the same Redis (with the same prefix), the same SQLite file, or the same
+  [Durable Objects](../clients/js/docs/stores.md#share-one-store-between-workers), and each turns this on. Each policy
+  has to list its hosts, because two policies with no hosts count as one site and mix their counters.
 - A site's own catches never count as elsewhere. An address stopped on a site only because of `caught_elsewhere` isn't
   marked as caught there, so sites can't keep each other's marks alive.
 - A catch in shadow mode counts only for other sites in shadow mode. You can try a policy on one site without stopping
   anyone on another.
-- Four kinds of stop aren't shared, because they say nothing bad about the address: a limit with `spare` (see [A
+- Five kinds of stop aren't shared, because they say nothing bad about the address: a limit with `spare` (see [A
   site under attack](#a-site-under-attack)), an account below an action's `min_trust`, a limit by `ip_network` with
-  the flag it leaves on the block, and signals about how the client looks, such as `ua_tool`, `no_accept_language`,
-  or `datacenter`. Every site checks the client for itself, and a person who runs a script on one site still uses a
-  browser on the others. When something else would have stopped the request too, it is shared.
-- Every other verdict counts, including a limit by `all` without `spare`, which also stops people who did nothing.
+  the flag it leaves on the block, a limit that only says the address is busy, and signals about how the client looks,
+  such as `ua_tool`, `no_accept_language`, or `datacenter`. Every site checks the client for itself, and a person who
+  runs a script on one site still uses a browser on the others. When something else would have stopped the request too,
+  it is shared.
+- A limit only says the address is busy when it is `passable`, counts every request (no `outcome` and no
+  `confirmed_by`), and either sets no flag or counts by `session`. An office trips these by chance. In the starter
+  policies they include `login-ip-pace`, `login-session-pace`, and `ip-rate`. A script that goes on guessing passwords
+  is still shared, because it trips `login-ip-burst` or `login-ip-failures` next.
+- A path missing from a site's [`known_paths`](#paths-the-site-doesnt-have) counts as a catch, even when the app answers
+  the request. One customer who uses a new endpoint before the list has it is challenged on every other site for `ttl`
+  seconds, so update the list before you ship the endpoint.
+- Every other verdict counts, including a firm limit by `all` without `spare`, which also stops people who did nothing.
   With `hold` or `block` those people can't get through on your other sites, and `oluso check` warns about it.
 - The signal has weight 0, because `verdict` decides. An action that lists `caught_elsewhere` in `disabled` ignores it.
+
+Before several services share a store, replay their logs together. The script runs each site with its own policy, once
+with a store each and once with one store for all. It counts what sharing adds: attacks caught sooner, and good
+requests stopped because someone else on their address was caught.
+
+```sh
+python scripts/replay_sites.py \
+    --site shop.example.com shop-policy.json shop-access.log \
+    --site pay.example.com pay-policy.json pay-access.log \
+    --labels labels.json --ttl 3600 --ttl 86400
+```
+
+Each `--ttl` adds a run with that `ttl`, so you can compare a short one with a long one. `--keep-unlisted` adds a run
+that doesn't share a stop for `unknown_path` alone, which shows how many good requests those stops cost, and how many
+attacks they catch.
 
 ## Failures from one network block
 

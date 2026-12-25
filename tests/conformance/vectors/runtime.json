@@ -1,7 +1,7 @@
 {"format":1,"group":"runtime",
 "shared":[
 {"version":"test-1","mode":"enforce"},
-{"policy":"test-1","rulepack":"oluso-default@2026.12.21.7","rulepack_digest":"ee543b2d25d2b5f58ff694d7e2195dd03468d87b819dc741ecbeb1a02c8e49f3"},
+{"policy":"test-1","rulepack":"oluso-default@2026.12.24.1","rulepack_digest":"af74a3184561751aa8f313ad4ca328eef45fd2b31af2cfa11b7ac18fbdfffb73"},
 ["User-Agent","Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/159.0.0.0 Safari/537.36"],
 ["Accept","application/json, text/plain, */*"],
 ["Accept-Language","en-US,en;q=0.9"],
@@ -240,6 +240,6 @@
 {"do":"handle","at":1800000010,"call":{"$":86},"expect":{"$":91},"writes":{"$":93}},
 {"do":"handle","at":1800000031,"call":{"$":13},"store_down":true,"expect":{"$":89}},
 {"do":"handle","at":1800000052,"call":{"$":13},"store_down":true,"expect":{"$":89}},
-{"do":"handle","at":1800000053,"call":{"$":86},"expect":{"request":{"$":87},"is_challenge_path":false,"target":null,"keys":{},"decision":{"verdict":"challenge","score":70,"signals":{"$":90},"limits":["rate","probe-limit"],"route":"default","fingerprint":"bd1edd97ef69ab26","sent":true},"answer":{"$":58}},"writes":[{"$":85},{"$":92},["flag","flag|*|ip|192.0.2.1",3600,"block|probe-limit"],["flag","flag|*|client|192.0.2.1|bd1edd97ef69ab26",3600,"block|probe-limit"]]}
+{"do":"handle","at":1800000053,"call":{"$":86},"expect":{"request":{"$":87},"is_challenge_path":false,"target":null,"keys":{},"decision":{"verdict":"challenge","score":70,"signals":{"$":90},"limits":["rate","probe-limit"],"route":"default","fingerprint":"bd1edd97ef69ab26","sent":true},"answer":{"$":58}},"writes":[{"$":85},{"$":92},["flag","*|strikes|192.0.2.1",86400,"allow|since 1800000053 outlasted 0 strikes 1"],["flag","flag|*|ip|192.0.2.1",3600,"block|probe-limit"],["flag","flag|*|client|192.0.2.1|bd1edd97ef69ab26",3600,"block|probe-limit"]]}
 ]}
 ]}

@@ -1,0 +1,544 @@
+{
+ "scan": {
+  "found": {
+   "frameworks": [
+    "fastapi"
+   ],
+   "hosting": [],
+   "payments": [
+    "razorpay"
+   ],
+   "messaging": [],
+   "sessions": []
+  },
+  "session_keys": [
+   "sessionid"
+  ],
+  "routes": [
+   {
+    "use": "webhook",
+    "path": "/billing/webhook",
+    "methods": [
+     "POST"
+    ],
+    "at": "app/routers/billing.py:11"
+   },
+   {
+    "use": "password-reset",
+    "path": "/api/auth/password-reset",
+    "methods": [
+     "POST"
+    ],
+    "at": "app/routers/auth.py:16"
+   },
+   {
+    "use": "sign-up",
+    "path": "/api/auth/register",
+    "methods": [
+     "POST"
+    ],
+    "at": "app/routers/auth.py:11"
+   },
+   {
+    "use": "sign-in",
+    "path": "/api/auth/login",
+    "methods": [
+     "POST"
+    ],
+    "at": "app/routers/auth.py:6"
+   },
+   {
+    "use": "checkout",
+    "path": "/billing/checkout",
+    "methods": [
+     "POST"
+    ],
+    "at": "app/routers/billing.py:6"
+   },
+   {
+    "use": "export",
+    "path": "/billing/export",
+    "methods": [
+     "GET",
+     "POST"
+    ],
+    "at": "app/routers/billing.py:16"
+   },
+   {
+    "use": "contact",
+    "path": "/contact",
+    "methods": [
+     "POST"
+    ],
+    "at": "app/main.py:11"
+   }
+  ],
+  "unresolved": [],
+  "other": [
+   {
+    "path": "/api/auth/me",
+    "methods": [
+     "GET"
+    ],
+    "at": "app/routers/auth.py:21"
+   },
+   {
+    "path": "/billing/files",
+    "methods": [
+     "GET"
+    ],
+    "at": "app/routers/billing.py:21"
+   }
+  ],
+  "truncated": false
+ },
+ "policy": {
+  "version": "discovered-1",
+  "description": "Written by oluso-shield init from the routes it found in the app. Starts in shadow mode. Check each route's path, and report the outcomes this policy names (the X-Oluso-Outcome header or your adapter's outcome attribute). Then replay your logs with python -m oluso.replay and enforce one route at a time.",
+  "mode": "shadow",
+  "session_keys": [
+   "sessionid"
+  ],
+  "address_flag_verdict": "challenge",
+  "routes": [
+   {
+    "name": "password-reset",
+    "path_prefix": "/api/auth/password-reset",
+    "action": "reset",
+    "methods": [
+     "POST"
+    ],
+    "description": "Where a reset request posts. Found at app/routers/auth.py:16."
+   },
+   {
+    "name": "sign-up",
+    "path_prefix": "/api/auth/register",
+    "action": "signup",
+    "methods": [
+     "POST"
+    ],
+    "description": "Where your sign-up form posts. Found at app/routers/auth.py:11."
+   },
+   {
+    "name": "sign-in",
+    "path_prefix": "/api/auth/login",
+    "action": "login",
+    "methods": [
+     "POST"
+    ],
+    "description": "Where your sign-in form posts. Found at app/routers/auth.py:6."
+   },
+   {
+    "name": "checkout",
+    "path_prefix": "/billing/checkout",
+    "action": "checkout",
+    "methods": [
+     "POST"
+    ],
+    "description": "Where a payment is submitted. Found at app/routers/billing.py:6."
+   },
+   {
+    "name": "webhook",
+    "path_prefix": "/billing/webhook",
+    "action": "webhook",
+    "kind": "machine",
+    "description": "Calls from another company's servers, such as a payment processor's webhooks. List the networks it calls from in allow_networks. Found at app/routers/billing.py:11."
+   },
+   {
+    "name": "export",
+    "path_prefix": "/billing/export",
+    "action": "export",
+    "description": "Where a user downloads their data in bulk. Found at app/routers/billing.py:16."
+   },
+   {
+    "name": "contact",
+    "path_prefix": "/contact",
+    "action": "contact",
+    "methods": [
+     "POST"
+    ],
+    "description": "Where a contact message is posted. Found at app/main.py:11."
+   },
+   {
+    "name": "decoy",
+    "path_prefix": "/admin-backup/",
+    "decoy": true,
+    "description": "A path no real user visits. Link it from nowhere; anyone who asks for it is scanning."
+   }
+  ],
+  "actions": {
+   "default": {
+    "description": "Every route no other action covers.",
+    "challenge_at": 60,
+    "block_at": 100,
+    "limits": [
+     {
+      "name": "not-found-surge",
+      "by": "all",
+      "max": 60,
+      "window": 600,
+      "outcome": "not_found",
+      "verdict": "challenge",
+      "min_failure_ratio": 0.5,
+      "description": "The whole site answering not found far more than usual."
+     }
+    ]
+   },
+   "webhook": {
+    "description": "Calls from other companies' servers.",
+    "limits": []
+   },
+   "reset": {
+    "description": "Password reset requests, which send an email or a text.",
+    "challenge_at": 50,
+    "block_at": 90,
+    "weights": {
+     "unread_input": 90
+    },
+    "limits": [
+     {
+      "name": "reset-ip",
+      "by": "ip",
+      "max": 5,
+      "window": 3600,
+      "verdict": "challenge",
+      "description": "Reset requests from one address."
+     },
+     {
+      "name": "reset-account",
+      "by": "target",
+      "max": 3,
+      "window": 3600,
+      "verdict": "challenge",
+      "description": "Reset requests for one account."
+     },
+     {
+      "name": "reset-surge",
+      "by": "all",
+      "max": 30,
+      "window": 3600,
+      "verdict": "challenge",
+      "surge_factor": 5,
+      "baseline_windows": 168,
+      "description": "Reset requests far above the usual rate."
+     }
+    ]
+   },
+   "signup": {
+    "description": "Account creation. Fields that would make the new account an admin are refused.",
+    "challenge_at": 50,
+    "block_at": 90,
+    "weights": {
+     "unread_input": 90
+    },
+    "forbidden_fields": [
+     "is_admin",
+     "is_staff",
+     "is_superuser",
+     "role",
+     "permissions"
+    ],
+    "limits": [
+     {
+      "name": "signup-ip",
+      "by": "ip",
+      "max": 5,
+      "window": 3600,
+      "verdict": "challenge",
+      "description": "Sign-ups from one address."
+     },
+     {
+      "name": "signup-surge",
+      "by": "all",
+      "max": 30,
+      "window": 3600,
+      "verdict": "challenge",
+      "surge_factor": 5,
+      "baseline_windows": 168,
+      "description": "Sign-ups far above the usual rate."
+     }
+    ]
+   },
+   "login": {
+    "description": "Sign-in. Report failure in the response status (401) or with the outcome header when your form re-renders with 200.",
+    "challenge_at": 50,
+    "block_at": 90,
+    "weights": {
+     "unread_input": 90
+    },
+    "limits": [
+     {
+      "name": "login-ip-failures",
+      "by": "ip",
+      "max": 10,
+      "window": 900,
+      "outcome": "failure",
+      "verdict": "challenge",
+      "description": "Failed sign-ins from one address."
+     },
+     {
+      "name": "login-ip-burst",
+      "by": "ip",
+      "max": 30,
+      "window": 300,
+      "verdict": "challenge",
+      "flag_ttl": 3600,
+      "passable": true,
+      "description": "Sign-in attempts from one address, failed or not."
+     },
+     {
+      "name": "login-ip-pace",
+      "by": "ip",
+      "max": 5,
+      "window": 10,
+      "verdict": "challenge",
+      "passable": true,
+      "people_only": true,
+      "description": "Requests to sign in from one address within ten seconds: a script, or many people at once. Every POST under the sign-in path counts, so raise max if a sign-in takes several. Passable, and it sets no flag, because an office can trip it."
+     },
+     {
+      "name": "login-session-pace",
+      "by": "session",
+      "max": 4,
+      "window": 10,
+      "verdict": "challenge",
+      "flag_ttl": 600,
+      "passable": true,
+      "people_only": true,
+      "description": "Requests to sign in from one session within ten seconds, faster than a person retypes a password. Every POST under the sign-in path counts, so raise max if a sign-in takes several."
+     },
+     {
+      "name": "login-accounts-per-ip",
+      "by": "ip",
+      "max": 10,
+      "window": 3600,
+      "distinct": "target",
+      "outcome": "failure",
+      "verdict": "challenge",
+      "flag_ttl": 3600,
+      "min_failure_ratio": 0.8,
+      "description": "One address failing on many different accounts, nearly every account it tries: credential stuffing."
+     },
+     {
+      "name": "login-client-spread",
+      "by": "fingerprint_ips",
+      "max": 10,
+      "window": 3600,
+      "outcome": "failure",
+      "verdict": "block",
+      "flag_ttl": 3600,
+      "min_failure_ratio": 0.8,
+      "description": "One client setup failing from many addresses, nearly every time: a password spray over proxies."
+     },
+     {
+      "name": "login-account-spread",
+      "by": "target_ips",
+      "max": 5,
+      "window": 3600,
+      "outcome": "failure",
+      "verdict": "challenge",
+      "description": "One account failing from many addresses."
+     },
+     {
+      "name": "login-account-day",
+      "by": "target",
+      "max": 20,
+      "window": 86400,
+      "outcome": "failure",
+      "verdict": "challenge",
+      "description": "One account failing all day."
+     },
+     {
+      "name": "login-surge",
+      "by": "all",
+      "max": 30,
+      "window": 600,
+      "outcome": "failure",
+      "verdict": "challenge",
+      "min_failure_ratio": 0.7,
+      "description": "The whole sign-in form failing far more than usual."
+     }
+    ]
+   },
+   "checkout": {
+    "description": "Payments. Report card_declined when the processor declines a card and success when it goes through, with the card's fingerprint from your processor as the card key.",
+    "limits": [
+     {
+      "name": "checkout-session-declines",
+      "by": "session",
+      "max": 3,
+      "window": 3600,
+      "outcome": "card_declined",
+      "verdict": "challenge",
+      "description": "Declined cards in one session."
+     },
+     {
+      "name": "checkout-ip-declines",
+      "by": "ip",
+      "max": 5,
+      "window": 3600,
+      "outcome": "card_declined",
+      "verdict": "challenge",
+      "flag_ttl": 3600,
+      "description": "Declined cards from one address."
+     },
+     {
+      "name": "checkout-cards-per-session",
+      "by": "session",
+      "max": 3,
+      "window": 3600,
+      "distinct": "card",
+      "outcome": "card_declined",
+      "verdict": "block",
+      "flag_ttl": 3600,
+      "description": "Different cards declined in one session: card testing."
+     },
+     {
+      "name": "checkout-cards-per-ip",
+      "by": "ip",
+      "max": 4,
+      "window": 3600,
+      "distinct": "card",
+      "outcome": "card_declined",
+      "verdict": "block",
+      "flag_ttl": 3600,
+      "description": "Different cards declined from one address."
+     },
+     {
+      "name": "checkout-card-declines",
+      "by": "card",
+      "max": 3,
+      "window": 86400,
+      "outcome": "card_declined",
+      "verdict": "block",
+      "flag_ttl": 86400,
+      "description": "One card declined again and again: someone guessing its expiry date or security code."
+     },
+     {
+      "name": "checkout-decline-surge",
+      "by": "all",
+      "max": 30,
+      "window": 600,
+      "outcome": "card_declined",
+      "verdict": "challenge",
+      "min_failure_ratio": 0.5,
+      "description": "Payments declined far more than usual across the whole checkout."
+     }
+    ]
+   },
+   "export": {
+    "description": "Bulk downloads of data, which a stolen session uses to take everything at once.",
+    "limits": [
+     {
+      "name": "export-session",
+      "by": "session",
+      "max": 5,
+      "window": 3600,
+      "verdict": "challenge",
+      "description": "Exports from one session in an hour."
+     },
+     {
+      "name": "export-ip",
+      "by": "ip",
+      "max": 10,
+      "window": 3600,
+      "verdict": "challenge",
+      "description": "Exports from one address in an hour."
+     }
+    ]
+   },
+   "contact": {
+    "description": "Posting a contact message.",
+    "limits": [
+     {
+      "name": "contact-session",
+      "by": "session",
+      "max": 3,
+      "window": 600,
+      "verdict": "challenge",
+      "description": "Contact messages from one session in ten minutes."
+     },
+     {
+      "name": "contact-ip",
+      "by": "ip",
+      "max": 3,
+      "window": 600,
+      "verdict": "challenge",
+      "passable": true,
+      "description": "Contact messages from one address in ten minutes."
+     }
+    ]
+   }
+  },
+  "global_limits": [
+   {
+    "name": "not-found-spray",
+    "by": "ip",
+    "max": 20,
+    "window": 600,
+    "outcome": "not_found",
+    "verdict": "challenge",
+    "flag_ttl": 3600,
+    "description": "One address asking for many pages that don't exist: a scanner."
+   },
+   {
+    "name": "client-not-found-spread",
+    "by": "fingerprint_ips",
+    "max": 30,
+    "window": 3600,
+    "outcome": "not_found",
+    "verdict": "challenge",
+    "min_failure_ratio": 0.3,
+    "description": "One client setup missing pages from many addresses, nearly every time: a scanner on rotating proxies."
+   },
+   {
+    "name": "ip-rate",
+    "by": "ip",
+    "max": 120,
+    "window": 60,
+    "verdict": "challenge",
+    "passable": true,
+    "assets_as_one": 5,
+    "description": "Requests per minute from one address, with five images, scripts, or other page assets counting as one. Passable, because a carrier or office address carries many people."
+   },
+   {
+    "name": "many-tools",
+    "by": "ip",
+    "max": 4,
+    "window": 3600,
+    "distinct": "fingerprint",
+    "outcome": "not_found",
+    "verdict": "challenge",
+    "flag_ttl": 86400,
+    "description": "Several different clients missing pages from one address: one machine running several tools."
+   },
+   {
+    "name": "server-error-spray",
+    "by": "ip",
+    "max": 10,
+    "window": 600,
+    "outcome": "error",
+    "verdict": "challenge",
+    "min_failure_ratio": 0.5,
+    "description": "One address causing server errors over and over: someone probing for a weak spot."
+   },
+   {
+    "name": "session-clone",
+    "by": "session_clients",
+    "max": 1,
+    "window": 3600,
+    "verdict": "challenge",
+    "description": "A signed-in session used by two different programs, such as a cookie copied from a browser into a script."
+   }
+  ],
+  "keys": {
+   "card": {
+    "description": "The card fingerprint your payment processor returns."
+   }
+  },
+  "outcomes": {
+   "card_declined": "failure"
+  }
+ },
+ "report": "Found      FastAPI, Razorpay\nRoutes     7 to limit, 2 others\n  webhook         any   /billing/webhook          app/routers/billing.py:11\n  password-reset  POST  /api/auth/password-reset  app/routers/auth.py:16\n  sign-up         POST  /api/auth/register        app/routers/auth.py:11\n  sign-in         POST  /api/auth/login           app/routers/auth.py:6\n  checkout        POST  /billing/checkout         app/routers/billing.py:6\n  export          any   /billing/export           app/routers/billing.py:16\n  contact         POST  /contact                  app/main.py:11\nSessions   sessionid, none found\nWrote      oluso-policy.json, in shadow mode\nNext       Wire it in: https://github.com/bluman1/oluso/blob/main/docs/adapters.md#asgi\n           Report outcomes: https://github.com/bluman1/oluso#6-tell-oluso-how-each-request-went\n           Webhooks: add allow_networks to each\n           Sessions: set session_keys to your session cookie\n"
+}

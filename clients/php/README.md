@@ -112,7 +112,8 @@ RoadRunner or Swoole, it goes out before the middleware returns, so it adds one 
 | `fail_open` | `true` | Let the request through when a check fails. `false` answers 503. |
 | `max_body` | `1000000` | Bytes of body sent to the sidecar. |
 | `outcome_header` | `X-Oluso-Outcome` | The response header that names the outcome. |
-| `action` | none | Returns the policy action, when the URL doesn't identify it. |
+| `action` | none | Returns the policy action, when the URL doesn't identify it. A list of two holds that action and the one to use when the policy lacks it, as in `['bulk_order', 'checkout']`. |
+| `not_actions` | none | Returns a list of actions that a route mustn't give this sender, such as `['edit']` for someone your app knows isn't an editor. The sidecar then uses the next route that fits. |
 | `target` | none | Returns the account a sign-in or reset is for. |
 | `keys` | none | Returns the policy's keys that the request carries, such as `['code' => $coupon]`. |
 | `account` | none | Returns what the signed-in account has proven, for actions with a trust floor. |
@@ -158,7 +159,8 @@ A field that is missing or empty isn't sent.
 Oluso counts a 401, 403, or 429 as a failure by default. When the status doesn't tell the story, call `setOutcome`
 on the exchange, or set the `X-Oluso-Outcome` response header. The client removes the header before the response
 leaves. If you do both, `setOutcome` wins. Report what the app learned with `setKey`. Your policy has to declare the
-outcome and the key.
+outcome and the key. The sidecar ignores an outcome it doesn't declare. To have something else count then, pass it as
+the second argument, as in `setOutcome('card_declined', 'failure')`.
 
 The exchange's `decision` holds the `reference`, the `verdict`, `enforced`, and `failed`, which is `true` when the
 check itself failed.

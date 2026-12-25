@@ -74,7 +74,37 @@ checks for bugs.
   built for is still caught.
 - The conformance vectors record what the engine decides. A change to a decision changes them, so the diff shows
   every verdict that moved, and the pull request says why each one did.
+- `init` reads apps through `oluso/discover.py` and `oluso/discover.json`, and the JavaScript package carries a copy of
+  the tables in `clients/js/src/cli/data.js`. The dashboard's page is `oluso/dashboard.html`, its descriptions of each
+  check come from the signal table in `docs/how-it-works.md`, and the JavaScript package carries both in
+  `clients/js/src/cli/page.js`. After a change to any of these, the templates, the rule packs, or the dashboard's
+  sample logs in `tests/dashboard/`, run `python -m tests.discover.record` and commit what it writes. It also updates
+  the hash of the page's script in its Content-Security-Policy. The tests fail while the recorded output is out of
+  date.
 - A change under `.github/` changes what CI runs, and is read line by line.
+
+## The guard check
+
+Each pull request also runs the `Guard` check in `.github/workflows/guard.yml`. It runs the scripts in `scripts/guard/`
+from `main` and reads the pull request's files as data, without running them. It reports five kinds of finding:
+
+| Finding | What it means |
+| --- | --- |
+| Weakens | A list entry, rule, recorded verdict, or test goes away or gets softer, or an attack in the replay scores lower than it does on `main`. |
+| Flags real traffic | A new entry matches the browsers, headers, mail domains, home networks, paths, or text in `scripts/guard/corpus.json`, a block covers more than a /16 (a /32 for IPv6) or lasts over 400 days, or a real request in the replay scores higher. |
+| Hidden text | The change adds invisible or direction-changing characters. |
+| Sensitive | The change touches what runs, ships, or checks pull requests: workflows, the guard, packaging files, and `.gitattributes`. |
+| Broken | A pack doesn't load, a JavaScript copy differs from the Python one, or a rule example now fails. |
+
+The replay builds its requests from the packs on `main` and decides them with both versions, so an entry that's
+removed shows up as the attack it no longer stops. A finding asks a maintainer to read that part. When they agree with
+it, they add the `guard-accepted` label, which runs the check again and passes it. A later push needs the label again.
+
+To see the report before you open the pull request, run it on your branch:
+
+```sh
+python3 -I scripts/guard/check.py --base main --head HEAD
+```
 
 ## Reporting a false alarm
 

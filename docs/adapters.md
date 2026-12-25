@@ -67,10 +67,11 @@ If only your proxy connects to that socket, set `TRUST_SOCKET_PEER` to `True` so
 a sender gets several times the limit, so Oluso logs a warning when `STORE` is unset. `sqlite:///path` shares
 counters between the processes of one host through a file, which suits up to a few hundred requests a second.
 `redis://` shares them across hosts. When the store fails, Oluso logs it and lets that request through. After
-three failures within ten seconds it lets requests through for five seconds before it tries the store again, so a
-dead store doesn't add its timeout to every request. A request that breaks a check passes on its own and never
-starts that rest, so a crafted request can't switch Oluso off for everyone. Set `FAIL_OPEN` to `False` to stop
-requests instead.
+three failed checks within ten seconds it lets requests through for five seconds before it tries the store again, so
+a dead store doesn't add its timeout to every request. A failure while recording an outcome is logged and doesn't
+count toward the three. A request that breaks a check passes on its own and never starts that rest, so a crafted
+request can't switch Oluso off for everyone. Set `FAIL_OPEN` to `False` to stop requests instead; every request then
+tries the store, and none is let through.
 
 ### Telling Oluso how a request went
 
@@ -390,7 +391,9 @@ Before the app handles a request, it sends `POST /.oluso/api/check`:
 | `body` | The body, as text. |
 | `body_base64` | The body in base64, for bytes that aren't UTF-8. Send this or `body`, not both. |
 | `body_complete` | `false` when the app sends less than the whole body, such as the start of a chunked one or a form without its files. Oluso checks the part it gets, and the request counts as unread. Defaults to `true`. |
-| `action` | An action in the policy, when the URL alone doesn't identify it. |
+| `action` | An action in the policy, when the URL alone doesn't identify it. One the policy lacks counts as `default`. |
+| `prefer_action` | An action to use in place of `action`, if the policy has it. An app that is newer than some of its policies sends the new name here and an older one in `action`. |
+| `not_actions` | A list of actions that a route mustn't give this request, because the app knows something about the sender that the route can't see. If the request's route has one of them, the request gets the next route that fits, or the default one, with that route's action, mode, and kind. An action named in `action` or `prefer_action` still counts. |
 | `target` | The account a sign-in or reset is for. Read from `TARGET_FIELDS` in the body when unset. |
 | `keys` | An object of the policy's [keys](#keys). These replace the ones read through `KEY_FIELDS` and `KEY_HEADERS`. |
 | `country` | The client's country, as your edge reports it. Oluso keeps the first 8 characters. |
@@ -467,7 +470,8 @@ After the app answers a request whose check said `record`, it sends `POST /.olus
 
 `reference` and `status` are required. `outcome` is `failure`, `success`, `not_found`, or an outcome the policy
 declares, for when [the status can't tell](#telling-oluso-how-a-request-went). An outcome the policy doesn't declare is
-logged and ignored. `keys` adds keys the app learned while answering.
+logged and ignored. `prefer_outcome` is an outcome to use in place of `outcome`, if the policy declares it. `keys` adds
+keys the app learned while answering.
 
 The answer is a 204. A malformed call gets a 400. An unknown reference gets a 404 with
 `{"error": "unknown reference"}`: it expired, was already recorded, or belongs to a check that said not to record it.

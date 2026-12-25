@@ -32,6 +32,7 @@ import { dict, get, hexOf, isAsciiDigits, len, strip, utf8 } from "./py.js";
 import { networkKey } from "./request.js";
 import { bytesOf, randomBytes, runOps, tokenHex, unixTime } from "./runtime-env.js";
 import { hmacSha256, sameText, sha256, sha256Hex } from "./sha256.js";
+import { isPageAsset } from "./signals.js";
 
 const VERSION = "v1";
 export const PASS_COOKIE = "oluso_pass";
@@ -42,6 +43,7 @@ const MAX_EXTRA_BITS = 8; // one client solving again and again raises its own p
 const SOLVES_PER_EXTRA_BIT = 5; // an hour, in one client's run of passes
 const NETWORK_MAX_EXTRA_BITS = 5; // solving from one address raises every puzzle there by at most this much
 const NETWORK_SOLVES_PER_EXTRA_BIT = 50; // an hour, from one address
+const ASSETS_PER_USE = 5; // page assets that use a pass once, so a page with 40 images uses 9 of its 30 and not 41
 const MAX_WRONG_ANSWERS = 5; // per token; past this the token is spent and the client asks for a new one
 const ANSWER = /^[0-9]{1,20}$/;
 const HEX = /^[0-9a-f]+$/;
@@ -320,13 +322,23 @@ export class Challenges {
     return false;
   }
 
-  /** The counter of each current pass this client carries, in the order they're tried, without using one. */
-  passes(req, site, config, now) {
+  /** The counters of each current pass this client carries, in the order they're tried, without using one. Page
+   * assets have a counter of their own, and every ASSETS_PER_USE of them, or part of that many, are one use. key is
+   * the counter this request adds to, other is the one beside it, and uses(key's count, other's count) is how many
+   * uses the two make. asset says whether the request counts as a page asset; the engine says no for one on an action
+   * with a rate limit that counts page assets in full, since an app's own route can answer /search/x.png with a page.
+   * Left out, the path decides. */
+  passes(req, site, config, now, asset = isPageAsset(req)) {
+    const window = config.pass_ttl + 5;
+    const uses = (mine, others) => (asset ? others + Math.ceil(mine / ASSETS_PER_USE)
+      : mine + Math.ceil(others / ASSETS_PER_USE));
     return req.cookies(PASS_COOKIE).slice(-3).map(([, value]) => this.#passParts(value, site)).filter((parts) => {
       if (!parts || parts[1] !== clientKey(req)) return false;
       const issued = Number(parts[2]);
       return issued - 5 <= now && now <= issued + config.pass_ttl;
-    }).map((parts) => ({ key: `${site}|pass|${parts[3]}`, window: config.pass_ttl + 5 }));
+    }).map((parts) => [`${site}|pass|${parts[3]}`, `${site}|pass|${parts[3]}|assets`])
+      .map(([pages, assets]) => (asset ? { key: assets, other: pages, window, uses }
+        : { key: pages, other: assets, window, uses }));
   }
 }
 

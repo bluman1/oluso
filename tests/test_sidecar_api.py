@@ -12,6 +12,7 @@ from oluso.contrib.common import DEFAULTS, MAX_SUBMIT
 from oluso.contrib.forward_auth import ENVOY_PREFIX, Sidecar, make_server
 from oluso.engine import object_ids
 from oluso.request import Request
+from oluso.templates import template
 from tests.helpers import ROOT, chrome_headers
 from tests.test_adapters import POLICY, Base
 
@@ -84,6 +85,17 @@ class APITests(ServerBase):
                                lambda req, **kw: (seen.append((req, kw)), real(req, **kw))[1]):
             self.check(*args, **kwargs)
         return seen[0]
+
+    def decided(self, *args, **kwargs):
+        """The Request Oluso judged for this check, and its decision."""
+        made, real = [], self.sidecar.runtime.check
+
+        def check(req, **kw):
+            made.append((req, real(req, **kw)))
+            return made[-1][1]
+        with mock.patch.object(self.sidecar.runtime, "check", check):
+            self.check(*args, **kwargs)
+        return made[0]
 
     # Check
 
@@ -252,6 +264,95 @@ class APITests(ServerBase):
         _, read = self.seen("/pay", "POST", headers, body='{"email": "bo@example.com", "card": "c2"}')
         self.assertEqual((read["target"], read["keys"]), ("bo@example.com", {"card": "c2"}))
 
+    def older(self, name="woocommerce"):
+        """A template's policy as it was before the WordPress plugin named these."""
+        data = dict(template(name), mode="enforce")
+        for action in ("mixed_form", "page_password", "edit_verified"):
+            del data["actions"][action]
+        del data["outcomes"]["sign_in_failed"]
+        data["global_limits"] = [lim for lim in data["global_limits"] if lim.get("outcome") != "sign_in_failed"]
+        return data
+
+    def test_a_caller_newer_than_the_policy_names_an_action_to_fall_back_on(self):
+        for policy, action in ((self.older(), "login"), (dict(template("woocommerce"), mode="enforce"), "mixed_form")):
+            self.serve(policy)
+            _, given = self.seen("/", "POST", action="login", prefer_action="mixed_form")
+            self.assertEqual(given["action"], action)
+        self.assertEqual(self.check("/", "POST", action="login", prefer_action="mixed_form")["verdict"], "block")
+
+    def test_a_form_with_two_uses_meets_the_sign_in_limits_of_an_older_policy(self):
+        self.serve(self.older())
+        verdicts = [self.check("/", "POST", action="login", prefer_action="mixed_form", target="ada",
+                               client_ip=f"198.51.100.{i + 1}")["verdict"] for i in range(20)]
+        self.assertIn("challenge", verdicts)
+        self.assertLessEqual(verdicts.count("allow"), 15)
+
+    def test_a_sender_kept_from_an_action_gets_the_next_route_and_never_a_looser_one(self):
+        """What the WordPress plugin sends for someone who isn't an editor. It can't see which route a request gets."""
+        cookie = dict(chrome_headers(**{"Content-Type": "application/json"}),
+                      Cookie="wordpress_logged_in_0a1b=ada; wp_woocommerce_session_0a1b=t_1")
+        barred = {"not_actions": ["edit", "edit_verified"]}
+        enforced = dict(template("woocommerce"), mode="enforce")
+        by_path = dict(enforced, routes=[{k: v for k, v in route.items() if k != "cookies"}
+                                         for route in enforced["routes"]])  # as the first WordPress template had them
+        own = dict(enforced, routes=[{"name": "save-book", "path_prefix": "/wp-json/wp/v2/book", "action": "edit",
+                                      "methods": ["POST"], "cookies": ["wordpress_logged_in_*"]},
+                                     {"name": "shoppers-book", "path_prefix": "/wp-json/wp/v2/book/9",
+                                      "action": "save_card", "cookies": ["wp_woocommerce_session_*"]},
+                                     {"name": "coupon", "path_prefix": "/wp-json/wp/v2/coupon", "action": "checkout"}]
+                   + enforced["routes"])
+        climbs = "/%252e%252e/%252e%252e/%252e%252e/jwt-auth/v1/token"
+        for name, policy, path, action in (
+                ("a post", enforced, "/wp-json/wp/v2/posts/12", "default"),
+                ("another spelling", enforced, "/wp-json/WP/v2//%70osts/12", "default"),
+                ("the classic editor", enforced, "/wp-admin/post.php", "default"),
+                ("a policy that goes by the path", by_path, "/wp-json/wp/v2/posts/12", "default"),
+                ("a custom post type", own, "/wp-json/wp/v2/book/7", "default"),
+                ("a stricter route behind it", own, "/wp-json/wp/v2/book/9", "save_card"),
+                ("an action of the site's own", own, "/wp-json/wp/v2/coupon", None),
+                ("a sign-in", enforced, "/wp-json/wp/v2/login", None),
+                ("a sign-in past an editor's address", enforced, "/wp-json/wp/v2/posts" + climbs, None),
+                ("a sign-in in the shop", enforced, "/my-account/wp/v2/posts", None),
+                ("a checkout", enforced, "/checkout/wp/v2/x", None),
+                ("a call from a page", enforced, "/wp-admin/admin-ajax.php", None)):
+            with self.subTest(name=name):
+                self.serve(policy)
+                body = json.dumps({"username": "ada", "password": "x"})
+                sent, decision = self.decided(path, "POST", cookie, body=body, **barred)
+                self.assertEqual(decision.action, action or self.sidecar.runtime.engine.policy.route_for(sent).action)
+                self.assertNotIn(decision.action, barred["not_actions"])
+                self.assertEqual(sent.cookie("wordpress_logged_in_0a1b"), "ada")  # session limits still count by it
+        self.serve(enforced)
+        sql = json.dumps({"content": "id = 1 UNION SELECT password FROM users"})
+        for more, verdict in (({}, "allow"), (barred, "block"), ({"not_actions": []}, "allow"),
+                              ({"not_actions": None}, "allow"), (dict(barred, action="edit"), "allow")):
+            with self.subTest(more=more):  # the last is an app that names the action itself
+                self.assertEqual(self.check("/wp-json/wp/v2/posts/12", "POST", cookie, body=sql, client_ip="192.0.2.9",
+                                            **more)["verdict"], verdict)
+
+    def test_a_sender_kept_from_an_action_gets_the_next_routes_mode_as_well(self):
+        """An editors' route left in shadow mode doesn't leave everyone else unchecked."""
+        cookie = dict(chrome_headers(**{"Content-Type": "application/json"}), Cookie="wordpress_logged_in_0a1b=ada")
+        enforced = dict(template("woocommerce"), mode="enforce")
+        self.serve(dict(enforced, routes=[{"name": "watched-edit", "path_prefix": "/wp-json/wp/v2/posts",
+                                           "action": "edit", "mode": "shadow"}] + enforced["routes"]))
+        sql = json.dumps({"content": "id = 1 UNION SELECT password FROM users"})
+        for more, seen in (({"not_actions": ["edit", "edit_verified"]}, ("block", True, True)),
+                           ({}, ("allow", False, False))):
+            with self.subTest(more=more):
+                answer = self.check("/wp-json/wp/v2/posts/12", "POST", cookie, body=sql, client_ip="192.0.2.9", **more)
+                self.assertEqual((answer["verdict"], answer["enforced"], answer["stop"]), seen)
+
+    def test_a_sender_kept_from_an_action_still_meets_the_sign_in_limits(self):
+        self.serve(dict(template("woocommerce"), mode="enforce"))
+        for path in ("/wp-json/wp/v2/login", "/wp-json/wp/v2/x/%252e%252e/%252e%252e/%252e%252e/jwt-auth/v1/token"):
+            with self.subTest(path=path):
+                body = json.dumps({"username": "ada", "password": "x"})
+                headers = chrome_headers(**{"Content-Type": "application/json"})
+                verdicts = [self.check(path, "POST", headers, body=body, client_ip=f"198.51.100.{i + 1}", target="ada",
+                                       not_actions=["edit", "edit_verified"])["verdict"] for i in range(20)]
+                self.assertIn("challenge", verdicts)
+
     def test_malformed_calls_get_a_400(self):
         good = self.call()
         bad = [b"{", b"[]", b"\xff", b"[" * 100_000]
@@ -260,7 +361,8 @@ class APITests(ServerBase):
         bad += [dict(good, **change) for change in (
             {"client_ip": "someone"}, {"url": "login"}, {"headers": {"A": "b"}}, {"headers": [["A"]]}, {"headers": [["A", 1]]},
             {"headers": [["A", "b", "c"]]}, {"headers": ["AB"]}, {"body": "a", "body_base64": "YQ=="}, {"body": 5},
-            {"body_base64": "not base64!"}, {"action": 5}, {"target": []}, {"host": 5}, {"keys": ["card"]},
+            {"body_base64": "not base64!"}, {"action": 5}, {"prefer_action": 5}, {"target": []},
+            {"not_actions": "edit"}, {"not_actions": {"edit": 1}}, {"not_actions": ["edit", 5]}, {"host": 5}, {"keys": ["card"]},
             {"country": 5}, {"asn": -1}, {"asn": "64500"}, {"asn": True}, {"asn": 1.5}, {"scheme": "ftp"},
             {"scheme": ""}, {"scheme": 5}, {"account": "ada"}, {"account": {"emial": "a"}}, {"account": {"email_verified": "yes"}},
             {"account": {"age_days": True}}, {"account": {"age_days": "3"}}, {"account": {"email": 5}})]
@@ -316,6 +418,25 @@ class APITests(ServerBase):
         for _ in range(2):
             self.record(self.check("/login", "POST")["reference"], 200, outcome="failure")
         self.assertEqual(self.check("/login", "POST")["verdict"], "block")
+
+    def test_a_caller_newer_than_the_policy_names_an_outcome_to_fall_back_on(self):
+        for policy, path, limit in ((self.older(), "/members/login", "login-ip-failures"),
+                                    (dict(template("woocommerce"), mode="enforce"), "/wp-admin/admin-ajax.php",
+                                     "sign-in-failures-ip")):
+            with self.subTest(path=path):
+                self.serve(policy)
+                now, limits = self.sidecar.runtime.clock(), []
+                real = self.sidecar.runtime.check
+                for i in range(11):  # one every four seconds, under the pace limit, each answered 200
+                    clock = lambda at=now + 4 * i: at  # noqa: E731
+                    self.sidecar.runtime.clock = self.sidecar.runtime.engine.clock = clock
+                    with mock.patch.object(self.sidecar.runtime, "check",
+                                           lambda req, **kw: limits.append(real(req, **kw)) or limits[-1]):
+                        answer = self.check(path, "POST")
+                    if answer["record"]:
+                        self.assertEqual(self.record(answer["reference"], outcome="failure",
+                                                     prefer_outcome="sign_in_failed"), (204, None))
+                self.assertEqual((limits[-2].limits, limits[-1].limits), ([], [limit]))
 
     def test_an_unknown_outcome_is_logged_and_ignored(self):
         reference = self.check("/login", "POST")["reference"]

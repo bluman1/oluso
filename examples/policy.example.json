@@ -93,7 +93,7 @@
     {"name": "client-not-found-spread", "by": "fingerprint_ips", "outcome": "not_found", "max": 30, "window": 3600,
      "verdict": "challenge", "min_failure_ratio": 0.3},
     {"name": "ip-rate", "by": "ip", "outcome": "any", "max": 120, "window": 60, "verdict": "challenge",
-     "passable": true},
+     "passable": true, "assets_as_one": 5},
     {"name": "many-tools", "by": "ip_fingerprints", "outcome": "not_found", "max": 4, "window": 3600,
      "verdict": "challenge", "flag_ttl": 86400},
     {"name": "server-error-spray", "by": "ip", "outcome": "error", "max": 10, "window": 600, "verdict": "challenge",

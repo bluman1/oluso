@@ -1,4 +1,4 @@
-import hashlib, http.client, json, sys
+import hashlib, http.client, json, sys, time
 port, name = int(sys.argv[1]), sys.argv[2]
 UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/159.0.0.0 Safari/537.36"
 BASE = {"User-Agent": UA, "Accept": "application/json, text/plain, */*", "Accept-Language": "en-US,en;q=0.9",
@@ -21,7 +21,15 @@ def solve(token, d):
     while zeros(hashlib.sha256(f"{token}:{n}".encode()).digest()) < d: n += 1
     return str(n)
 out = {}
-out["page"] = call("/index.html")[0]
+for _ in range(60):  # the proxy, its sidecar, and the app can take a while to start
+    try:
+        out["page"] = call("/index.html")[0]
+    except (OSError, http.client.HTTPException) as error:
+        out["page"] = repr(error)
+    if out["page"] == 200: break
+    time.sleep(0.5)
+else:
+    sys.exit(f"{name} FAILED: it didn't start, and /index.html got {out['page']}")
 out["scanner"] = call("/.env", **{"User-Agent": "sqlmap/1.8"})[0]
 out["busy-first"] = call("/busy")[0]
 s, h, b = call("/busy")

@@ -1,7 +1,7 @@
 """Oluso: bot and abuse protection built from plain rules, counters, and policies."""
 from __future__ import annotations
 
-__version__ = "0.1.0"
+__version__ = "0.0.1"
 
 from .engine import Decision, Engine
 from .live import Watcher, build_engine

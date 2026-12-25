@@ -1,0 +1,1338 @@
+{
+ "scan": {
+  "found": {
+   "frameworks": [
+    "wordpress",
+    "woocommerce"
+   ],
+   "hosting": [],
+   "payments": [],
+   "messaging": [],
+   "sessions": [
+    "wordpress",
+    "woocommerce"
+   ]
+  },
+  "session_keys": [
+   "wordpress_logged_in_*",
+   "wp_woocommerce_session_*"
+  ],
+  "routes": [],
+  "unresolved": [],
+  "other": [],
+  "truncated": false
+ },
+ "policy": {
+  "version": "discovered-1",
+  "description": "Written by oluso-shield init from the routes it found in the app. Starts in shadow mode. Check each route's path, and report the outcomes this policy names (the X-Oluso-Outcome header or your adapter's outcome attribute). Then replay your logs with python -m oluso.replay and enforce one route at a time.",
+  "mode": "shadow",
+  "session_keys": [
+   "wordpress_logged_in_*",
+   "wp_woocommerce_session_*"
+  ],
+  "address_flag_verdict": "challenge",
+  "routes": [
+   {
+    "name": "plugin-scripts-5",
+    "path_prefix": "/wp-content/plugins/{plugin}/{folder_1}/{folder_2}/{folder_3}/{folder_4}/{file}.php",
+    "action": "site_scripts",
+    "methods": [
+     "GET",
+     "HEAD"
+    ],
+    "description": "The same, for a file 5 levels down."
+   },
+   {
+    "name": "theme-scripts-5",
+    "path_prefix": "/wp-content/themes/{theme}/{folder_1}/{folder_2}/{folder_3}/{folder_4}/{file}.php",
+    "action": "site_scripts",
+    "methods": [
+     "GET",
+     "HEAD"
+    ],
+    "description": "The same, for a file 5 levels down."
+   },
+   {
+    "name": "plugin-scripts-4",
+    "path_prefix": "/wp-content/plugins/{plugin}/{folder_1}/{folder_2}/{folder_3}/{file}.php",
+    "action": "site_scripts",
+    "methods": [
+     "GET",
+     "HEAD"
+    ],
+    "description": "The same, for a file 4 levels down."
+   },
+   {
+    "name": "theme-scripts-4",
+    "path_prefix": "/wp-content/themes/{theme}/{folder_1}/{folder_2}/{folder_3}/{file}.php",
+    "action": "site_scripts",
+    "methods": [
+     "GET",
+     "HEAD"
+    ],
+    "description": "The same, for a file 4 levels down."
+   },
+   {
+    "name": "plugin-scripts-3",
+    "path_prefix": "/wp-content/plugins/{plugin}/{folder_1}/{folder_2}/{file}.php",
+    "action": "site_scripts",
+    "methods": [
+     "GET",
+     "HEAD"
+    ],
+    "description": "The same, for a file 3 levels down."
+   },
+   {
+    "name": "theme-scripts-3",
+    "path_prefix": "/wp-content/themes/{theme}/{folder_1}/{folder_2}/{file}.php",
+    "action": "site_scripts",
+    "methods": [
+     "GET",
+     "HEAD"
+    ],
+    "description": "The same, for a file 3 levels down."
+   },
+   {
+    "name": "checkout-block-index",
+    "path_prefix": "/index.php/wp-json/wc/store/v1/checkout",
+    "action": "checkout",
+    "description": "checkout-block, on a site whose permalinks start with /index.php/."
+   },
+   {
+    "name": "cart-batch-index",
+    "path_prefix": "/index.php/wp-json/wc/store/v1/batch",
+    "action": "batch",
+    "description": "cart-batch, on a site whose permalinks start with /index.php/."
+   },
+   {
+    "name": "current-user-index",
+    "path_prefix": "/index.php/wp-json/wp/v2/users/me",
+    "action": "default",
+    "description": "current-user, on a site whose permalinks start with /index.php/."
+   },
+   {
+    "name": "plugin-scripts-2",
+    "path_prefix": "/wp-content/plugins/{plugin}/{folder_1}/{file}.php",
+    "action": "site_scripts",
+    "methods": [
+     "GET",
+     "HEAD"
+    ],
+    "description": "The same, for a file 2 levels down."
+   },
+   {
+    "name": "theme-scripts-2",
+    "path_prefix": "/wp-content/themes/{theme}/{folder_1}/{file}.php",
+    "action": "site_scripts",
+    "methods": [
+     "GET",
+     "HEAD"
+    ],
+    "description": "The same, for a file 2 levels down."
+   },
+   {
+    "name": "checkout-block-old-index",
+    "path_prefix": "/index.php/wp-json/wc/store/checkout",
+    "action": "checkout",
+    "description": "checkout-block-old, on a site whose permalinks start with /index.php/."
+   },
+   {
+    "name": "cart-batch-old-index",
+    "path_prefix": "/index.php/wp-json/wc/store/batch",
+    "action": "batch",
+    "description": "cart-batch-old, on a site whose permalinks start with /index.php/."
+   },
+   {
+    "name": "save-page-index",
+    "path_prefix": "/index.php/wp-json/wp/v2/pages",
+    "action": "edit",
+    "methods": [
+     "POST",
+     "PUT",
+     "PATCH"
+    ],
+    "cookies": [
+     "wordpress_logged_in_*"
+    ],
+    "description": "save-page, on a site whose permalinks start with /index.php/."
+   },
+   {
+    "name": "save-post-index",
+    "path_prefix": "/index.php/wp-json/wp/v2/posts",
+    "action": "edit",
+    "methods": [
+     "POST",
+     "PUT",
+     "PATCH"
+    ],
+    "cookies": [
+     "wordpress_logged_in_*"
+    ],
+    "description": "save-post, on a site whose permalinks start with /index.php/."
+   },
+   {
+    "name": "user-list-index",
+    "path_prefix": "/index.php/wp-json/wp/v2/users",
+    "action": "users",
+    "description": "user-list, on a site whose permalinks start with /index.php/."
+   },
+   {
+    "name": "checkout-block",
+    "path_prefix": "/wp-json/wc/store/v1/checkout",
+    "action": "checkout",
+    "description": "Where the checkout block submits a payment."
+   },
+   {
+    "name": "cart-batch",
+    "path_prefix": "/wp-json/wc/store/v1/batch",
+    "action": "batch",
+    "description": "The cart block's changes. One request can hold 25 calls, and each can be a payment."
+   },
+   {
+    "name": "current-user",
+    "path_prefix": "/wp-json/wp/v2/users/me",
+    "action": "default",
+    "description": "Who is signed in, which themes and the editor ask often."
+   },
+   {
+    "name": "plugin-changes",
+    "path_prefix": "/{content}/plugins/{plugin}/changelog.txt",
+    "action": "default",
+    "methods": [
+     "GET",
+     "HEAD"
+    ],
+    "description": "A plugin's version notes, which readers never open and scanners read to find old versions. {content} stands for wp-content, so that the route doesn't make the path one of the site's own: it still counts as scanning."
+   },
+   {
+    "name": "plugin-scripts",
+    "path_prefix": "/wp-content/plugins/{plugin}/{file}.php",
+    "action": "site_scripts",
+    "methods": [
+     "GET",
+     "HEAD"
+    ],
+    "description": "A plugin's PHP files. A page may load a few, and scanners ask for them to find a plugin with a known hole. If a program of yours calls one, such as a scheduled job, add a route for the file before this one."
+   },
+   {
+    "name": "plugin-version",
+    "path_prefix": "/{content}/plugins/{plugin}/readme.txt",
+    "action": "default",
+    "methods": [
+     "GET",
+     "HEAD"
+    ],
+    "description": "A plugin's version notes, which readers never open and scanners read to find old versions. {content} stands for wp-content, so that the route doesn't make the path one of the site's own: it still counts as scanning."
+   },
+   {
+    "name": "theme-scripts",
+    "path_prefix": "/wp-content/themes/{theme}/{file}.php",
+    "action": "site_scripts",
+    "methods": [
+     "GET",
+     "HEAD"
+    ],
+    "description": "A theme's PHP files. A page may load a few, and scanners ask for them to find a theme with a known hole. If a program of yours calls one, such as a scheduled job, add a route for the file before this one."
+   },
+   {
+    "name": "core-php-2",
+    "path_prefix": "/wp-includes/js/{folder_1}/{file}.php",
+    "action": "site_scripts",
+    "methods": [
+     "GET",
+     "HEAD"
+    ],
+    "description": "The same, for a file 2 levels down."
+   },
+   {
+    "name": "theme-version",
+    "path_prefix": "/{content}/themes/{theme}/readme.txt",
+    "action": "default",
+    "methods": [
+     "GET",
+     "HEAD"
+    ],
+    "description": "A theme's version notes, which readers never open and scanners read to find old versions. {content} stands for wp-content, so that the route doesn't make the path one of the site's own: it still counts as scanning."
+   },
+   {
+    "name": "rest-batch-index",
+    "path_prefix": "/index.php/wp-json/batch/v1",
+    "action": "batch",
+    "description": "rest-batch, on a site whose permalinks start with /index.php/."
+   },
+   {
+    "name": "checkout-block-old",
+    "path_prefix": "/wp-json/wc/store/checkout",
+    "action": "checkout",
+    "description": "Where the checkout block submits a payment, without a version."
+   },
+   {
+    "name": "cart-batch-old",
+    "path_prefix": "/wp-json/wc/store/batch",
+    "action": "batch",
+    "description": "The same, without a version. One request can hold 25 calls, and each can be a payment."
+   },
+   {
+    "name": "save-page",
+    "path_prefix": "/wp-json/wp/v2/pages",
+    "action": "edit",
+    "methods": [
+     "POST",
+     "PUT",
+     "PATCH"
+    ],
+    "cookies": [
+     "wordpress_logged_in_*"
+    ],
+    "description": "Where the editor saves a page. Only for a request with the cookie of someone who is signed in, because an editor may write what counts as an attack from anyone else."
+   },
+   {
+    "name": "save-post",
+    "path_prefix": "/wp-json/wp/v2/posts",
+    "action": "edit",
+    "methods": [
+     "POST",
+     "PUT",
+     "PATCH"
+    ],
+    "cookies": [
+     "wordpress_logged_in_*"
+    ],
+    "description": "Where the editor saves a post. Only for a request with the cookie of someone who is signed in, because an editor may write what counts as an attack from anyone else."
+   },
+   {
+    "name": "user-list",
+    "path_prefix": "/wp-json/wp/v2/users",
+    "action": "users",
+    "description": "The REST API's list of authors, which gives away sign-in names."
+   },
+   {
+    "name": "core-php",
+    "path_prefix": "/wp-includes/js/{file}.php",
+    "action": "site_scripts",
+    "methods": [
+     "GET",
+     "HEAD"
+    ],
+    "description": "PHP files among WordPress's own scripts. An editor's page loads one."
+   },
+   {
+    "name": "rest-batch",
+    "path_prefix": "/wp-json/batch/v1",
+    "action": "batch",
+    "description": "WordPress's own batches, which the editor sends. One request can hold 25 calls, and each can be a payment."
+   },
+   {
+    "name": "save-card",
+    "path_prefix": "/my-account/add-payment-method/",
+    "action": "save_card",
+    "methods": [
+     "POST"
+    ],
+    "description": "Where a shopper saves a card. Your processor checks each one, so card testers use it like a checkout."
+   },
+   {
+    "name": "store-lost-password",
+    "path_prefix": "/my-account/lost-password/",
+    "action": "login",
+    "methods": [
+     "POST"
+    ],
+    "description": "Where a shopper asks for a new password."
+   },
+   {
+    "name": "admin-ajax",
+    "path_prefix": "/wp-admin/admin-ajax.php",
+    "action": "ajax",
+    "description": "Calls that themes and plugins make from the pages readers open."
+   },
+   {
+    "name": "plugin-files",
+    "path_prefix": "/wp-content/plugins/",
+    "action": "site_files",
+    "methods": [
+     "GET",
+     "HEAD"
+    ],
+    "description": "Files that a plugin's pages load in the reader's browser, such as a PDF viewer, a search script, or an animation. A POST here still counts as scanning. If a plugin's pages post to a file of its own, add a route for the file."
+   },
+   {
+    "name": "uploads",
+    "path_prefix": "/wp-content/uploads/",
+    "action": "default",
+    "methods": [
+     "GET",
+     "HEAD"
+    ],
+    "description": "Files readers open, such as PDFs. A POST here still counts as scanning, and so does any request for a server script, such as x.php or x.phtml/a.png. Turn PHP off for this folder in your web server."
+   },
+   {
+    "name": "rest-session-guess-index",
+    "path_prefix": "/index.php/wp-json/",
+    "action": "login",
+    "methods": [
+     "POST"
+    ],
+    "path_ends": [
+     "token",
+     "auth",
+     "authenticate",
+     "session",
+     "sessions"
+    ],
+    "fields": [
+     "password",
+     "passwd",
+     "pwd",
+     "pass"
+    ],
+    "description": "rest-session-guess, on a site whose permalinks start with /index.php/."
+   },
+   {
+    "name": "rest-sign-in-guess-index",
+    "path_prefix": "/index.php/wp-json/",
+    "action": "login",
+    "methods": [
+     "POST"
+    ],
+    "path_ends": [
+     "login",
+     "log-in",
+     "log_in",
+     "logon",
+     "signin",
+     "sign-in",
+     "sign_in",
+     "login_check",
+     "wp-login.php",
+     "callback/credentials"
+    ],
+    "description": "rest-sign-in-guess, on a site whose permalinks start with /index.php/."
+   },
+   {
+    "name": "rest-api-index",
+    "path_prefix": "/index.php/wp-json/",
+    "action": "default",
+    "description": "rest-api, on a site whose permalinks start with /index.php/."
+   },
+   {
+    "name": "theme-files",
+    "path_prefix": "/wp-content/themes/",
+    "action": "site_files",
+    "methods": [
+     "GET",
+     "HEAD"
+    ],
+    "description": "Files that a theme's pages load in the reader's browser, such as a PDF viewer, a search script, or an animation. A POST here still counts as scanning. If a plugin's pages post to a file of its own, add a route for the file."
+   },
+   {
+    "name": "store-account-pages",
+    "path_prefix": "/my-account/{page}",
+    "action": "default",
+    "methods": [
+     "POST"
+    ],
+    "description": "What a signed-in shopper changes, such as an address, and what plugins add, such as a form that takes a photo."
+   },
+   {
+    "name": "save-post-classic",
+    "path_prefix": "/wp-admin/post.php",
+    "action": "edit",
+    "methods": [
+     "POST",
+     "PUT",
+     "PATCH"
+    ],
+    "cookies": [
+     "wordpress_logged_in_*"
+    ],
+    "description": "Where the editor saves a post in the classic editor. Only for a request with the cookie of someone who is signed in, because an editor may write what counts as an attack from anyone else."
+   },
+   {
+    "name": "core-scripts",
+    "path_prefix": "/wp-includes/js/",
+    "action": "site_files",
+    "methods": [
+     "GET",
+     "HEAD"
+    ],
+    "description": "Files that WordPress's own scripts load. The rest of /wp-includes/ still counts as scanning, except page assets."
+   },
+   {
+    "name": "comment",
+    "path_prefix": "/wp-comments-post.php",
+    "action": "comment",
+    "methods": [
+     "POST"
+    ],
+    "description": "Where a comment is posted."
+   },
+   {
+    "name": "sign-in",
+    "path_prefix": "/wp-login.php",
+    "action": "login",
+    "methods": [
+     "POST"
+    ],
+    "description": "Sign-in, lost password, and registration, which all post here with a different ?action=."
+   },
+   {
+    "name": "sign-in-page",
+    "path_prefix": "/wp-login.php",
+    "action": "default",
+    "description": "The sign-in page itself, and the links WordPress emails for a new password."
+   },
+   {
+    "name": "store-account",
+    "path_prefix": "/my-account/",
+    "action": "login",
+    "methods": [
+     "POST"
+    ],
+    "description": "Where shoppers sign in and register. Change it, and the routes under it, if your account page has another address."
+   },
+   {
+    "name": "xmlrpc",
+    "path_prefix": "/xmlrpc.php",
+    "action": "xmlrpc",
+    "description": "The old remote API. Most sites don't need it. If nothing you use calls it, turn it off in your web server."
+   },
+   {
+    "name": "checkout",
+    "path_prefix": "/checkout/",
+    "action": "checkout",
+    "methods": [
+     "POST"
+    ],
+    "description": "The checkout page without its script, and the page for paying an existing order. Change it if your checkout page has another address."
+   },
+   {
+    "name": "admin",
+    "path_prefix": "/wp-admin/",
+    "action": "default",
+    "description": "The dashboard."
+   },
+   {
+    "name": "rest-session-guess",
+    "path_prefix": "/wp-json/",
+    "action": "login",
+    "methods": [
+     "POST"
+    ],
+    "path_ends": [
+     "token",
+     "auth",
+     "authenticate",
+     "session",
+     "sessions"
+    ],
+    "fields": [
+     "password",
+     "passwd",
+     "pwd",
+     "pass"
+    ],
+    "description": "The same, at a path that ends in a word with other uses too, such as /wp-json/jwt-auth/v1/token. Only a request that carries a password counts."
+   },
+   {
+    "name": "rest-sign-in-guess",
+    "path_prefix": "/wp-json/",
+    "action": "login",
+    "methods": [
+     "POST"
+    ],
+    "path_ends": [
+     "login",
+     "log-in",
+     "log_in",
+     "logon",
+     "signin",
+     "sign-in",
+     "sign_in",
+     "login_check",
+     "wp-login.php",
+     "callback/credentials"
+    ],
+    "description": "Sign-ins that a plugin or theme adds to the REST API, known by how their path ends."
+   },
+   {
+    "name": "rest-api",
+    "path_prefix": "/wp-json/",
+    "action": "default",
+    "description": "The REST API, which the block editor, embeds, and many plugins call."
+   },
+   {
+    "name": "session-guess",
+    "path_prefix": "/",
+    "path_ends": [
+     "/auth",
+     "api/auth",
+     "/session",
+     "api/session",
+     "/sessions",
+     "api/sessions",
+     "auth/sessions",
+     "/token",
+     "api/token",
+     "auth/token",
+     "oauth/token",
+     "oauth2/token",
+     "connect/token",
+     "openid-connect/token",
+     "administrator/index.php",
+     "/authenticate",
+     "api/authenticate",
+     "auth/authenticate",
+     "user/authenticate",
+     "users/authenticate",
+     "auth/local",
+     "login/*",
+     "log-in/*",
+     "log_in/*",
+     "logon/*",
+     "signin/*",
+     "sign-in/*",
+     "sign_in/*"
+    ],
+    "fields": [
+     "password",
+     "passwd",
+     "pwd",
+     "pass"
+    ],
+    "action": "login",
+    "methods": [
+     "POST"
+    ],
+    "description": "Sign-ins at paths that end in a word with other uses too, in any folder, or that go on after a word for signing in. Only a request that carries a password counts, so restoring a session or refreshing a token doesn't."
+   },
+   {
+    "name": "sign-in-guess",
+    "path_prefix": "/",
+    "path_ends": [
+     "login",
+     "log-in",
+     "log_in",
+     "logon",
+     "signin",
+     "sign-in",
+     "sign_in",
+     "login_check",
+     "wp-login.php",
+     "callback/credentials"
+    ],
+    "action": "login",
+    "methods": [
+     "POST"
+    ],
+    "description": "Sign-in forms Oluso knows by how their path ends, in any folder, with or without an extension such as .php. Once sign-in has your path, delete this route, or keep only the endings your app uses."
+   },
+   {
+    "name": "unread-guess",
+    "path_prefix": "/",
+    "path_ends": [
+     "/auth",
+     "api/auth",
+     "/session",
+     "api/session",
+     "/sessions",
+     "api/sessions",
+     "auth/sessions",
+     "/token",
+     "api/token",
+     "auth/token",
+     "oauth/token",
+     "oauth2/token",
+     "connect/token",
+     "openid-connect/token",
+     "administrator/index.php"
+    ],
+    "unread": true,
+    "action": "unread_session",
+    "methods": [
+     "POST"
+    ],
+    "description": "Posts to the other paths of session-guess with a body Oluso can't read, so it can't tell whether there's a password in it. Delete this route when you delete session-guess."
+   },
+   {
+    "name": "unread-sign-in-guess",
+    "path_prefix": "/",
+    "path_ends": [
+     "/authenticate",
+     "api/authenticate",
+     "auth/authenticate",
+     "user/authenticate",
+     "users/authenticate",
+     "auth/local",
+     "login/*",
+     "log-in/*",
+     "log_in/*",
+     "logon/*",
+     "signin/*",
+     "sign-in/*",
+     "sign_in/*"
+    ],
+    "unread": true,
+    "action": "login",
+    "methods": [
+     "POST"
+    ],
+    "description": "Posts in any folder to the paths of session-guess that mean signing in and little else, with a body Oluso can't read. It could hold a password, so it counts as a sign-in. Delete this route when you delete session-guess."
+   },
+   {
+    "name": "decoy",
+    "path_prefix": "/admin-backup/",
+    "decoy": true,
+    "description": "A path no real user visits. Link it from nowhere; anyone who asks for it is scanning."
+   }
+  ],
+  "actions": {
+   "default": {
+    "description": "Every route no other action covers.",
+    "challenge_at": 60,
+    "block_at": 100,
+    "limits": [
+     {
+      "name": "not-found-surge",
+      "by": "all",
+      "max": 60,
+      "window": 600,
+      "outcome": "not_found",
+      "verdict": "challenge",
+      "min_failure_ratio": 0.5,
+      "description": "The whole site answering not found far more than usual."
+     }
+    ]
+   },
+   "login": {
+    "description": "Sign-in, lost password, and registration. WordPress shows the form again with a 200 when a sign-in fails, so report failure with the outcome, as the WordPress plugin does. Outside the plugin, set TARGET_FIELDS to log, user_login, username, and email.",
+    "challenge_at": 50,
+    "block_at": 90,
+    "weights": {
+     "unread_input": 50
+    },
+    "limits": [
+     {
+      "name": "login-ip-failures",
+      "by": "ip",
+      "max": 10,
+      "window": 900,
+      "outcome": "failure",
+      "verdict": "challenge",
+      "description": "Failed sign-ins from one address."
+     },
+     {
+      "name": "login-ip-burst",
+      "by": "ip",
+      "max": 30,
+      "window": 300,
+      "verdict": "challenge",
+      "flag_ttl": 3600,
+      "passable": true,
+      "description": "Sign-in attempts from one address, failed or not."
+     },
+     {
+      "name": "login-ip-pace",
+      "by": "ip",
+      "max": 5,
+      "window": 10,
+      "verdict": "challenge",
+      "passable": true,
+      "people_only": true,
+      "description": "Requests to sign in from one address within ten seconds: a script, or many people at once. Every POST under the sign-in path counts, so raise max if a sign-in takes several. Passable, and it sets no flag, because an office can trip it."
+     },
+     {
+      "name": "login-session-pace",
+      "by": "session",
+      "max": 4,
+      "window": 10,
+      "verdict": "challenge",
+      "flag_ttl": 600,
+      "passable": true,
+      "people_only": true,
+      "description": "Requests to sign in from one session within ten seconds, faster than a person retypes a password. Every POST under the sign-in path counts, so raise max if a sign-in takes several."
+     },
+     {
+      "name": "login-accounts-per-ip",
+      "by": "ip",
+      "max": 10,
+      "window": 3600,
+      "distinct": "target",
+      "outcome": "failure",
+      "verdict": "challenge",
+      "flag_ttl": 3600,
+      "min_failure_ratio": 0.8,
+      "description": "One address failing on many different accounts, nearly every account it tries: credential stuffing."
+     },
+     {
+      "name": "login-client-spread",
+      "by": "fingerprint_ips",
+      "max": 10,
+      "window": 3600,
+      "outcome": "failure",
+      "verdict": "block",
+      "flag_ttl": 3600,
+      "min_failure_ratio": 0.8,
+      "description": "One client setup failing from many addresses, nearly every time: a password spray over proxies."
+     },
+     {
+      "name": "login-account-spread",
+      "by": "target_ips",
+      "max": 5,
+      "window": 3600,
+      "outcome": "failure",
+      "verdict": "challenge",
+      "description": "One account failing from many addresses."
+     },
+     {
+      "name": "login-account-day",
+      "by": "target",
+      "max": 20,
+      "window": 86400,
+      "outcome": "failure",
+      "verdict": "challenge",
+      "description": "One account failing all day."
+     },
+     {
+      "name": "login-surge",
+      "by": "all",
+      "max": 30,
+      "window": 600,
+      "outcome": "failure",
+      "verdict": "challenge",
+      "min_failure_ratio": 0.7,
+      "description": "The whole sign-in form failing far more than usual."
+     },
+     {
+      "name": "login-names-per-ip",
+      "by": "ip",
+      "max": 60,
+      "window": 3600,
+      "distinct": "target",
+      "verdict": "challenge",
+      "passable": true,
+      "description": "One address naming many accounts, whatever the answer: reset emails sent to a list of names, sign-ups in bulk, or stuffing that nothing reports as failed. Passable, because an office shares an address."
+     },
+     {
+      "name": "login-account-hour",
+      "by": "target",
+      "max": 15,
+      "window": 3600,
+      "verdict": "challenge",
+      "passable": true,
+      "description": "Sign-ins and reset emails for one account in an hour: someone flooding one person's inbox. Passable, so the owner still gets in."
+     }
+    ],
+    "forbidden_fields": [
+     "wp_capabilities",
+     "wp_user_level"
+    ]
+   },
+   "comment": {
+    "description": "Posting a comment.",
+    "limits": [
+     {
+      "name": "comment-session",
+      "by": "session",
+      "max": 5,
+      "window": 600,
+      "verdict": "challenge",
+      "description": "Comments from one session in ten minutes."
+     },
+     {
+      "name": "comment-ip",
+      "by": "ip",
+      "max": 10,
+      "window": 600,
+      "verdict": "challenge",
+      "passable": true,
+      "description": "Comments from one address in ten minutes."
+     }
+    ]
+   },
+   "ajax": {
+    "description": "Calls from themes and plugins. A page can make many, so there's no limit of its own. A page builder saves a whole page in one call, with more fields than Oluso reads, so that counts for little here.",
+    "weights": {
+     "unread_input": 5
+    },
+    "limits": []
+   },
+   "edit": {
+    "description": "Saving a post or page, for a request that names the cookie of someone who is signed in. A post about SQL holds SQL, and a page with an embed holds a script, so those count for little here. Nothing says that the cookie is real, so a link to a local address still blocks the save; see edit_verified. A route with this action needs cookies, as save-post has. For a custom post type, copy that route.",
+    "weights": {
+     "sql_injection": 20,
+     "command_injection": 20,
+     "injection_probe": 10,
+     "sql_probe": 0,
+     "internal_url_mention": 0
+    },
+    "limits": [
+     {
+      "name": "edit-ip-refused",
+      "by": "ip",
+      "max": 20,
+      "window": 600,
+      "outcome": "failure",
+      "verdict": "challenge",
+      "description": "Saves from one address that WordPress refuses: someone with a made-up cookie. An editor who is signed out while a page is open sends one a minute."
+     }
+    ]
+   },
+   "edit_verified": {
+    "description": "Saving what an editor writes, once WordPress says that the sign-in is real and that the person can write posts. The WordPress plugin asks, and names this action for posts, pages, patterns, templates, products, and the classic editor's autosaves. A guide to a router may link to 192.168.1.1 here. Don't give this action to a route, because a route can't tell a real sign-in from a made-up one.",
+    "weights": {
+     "sql_injection": 20,
+     "command_injection": 20,
+     "injection_probe": 10,
+     "sql_probe": 0,
+     "internal_url_mention": 0,
+     "single_label_url": 0,
+     "ip_literal_url": 0,
+     "open_redirector": 0,
+     "unread_input": 5
+    },
+    "disabled": [
+     "internal_url",
+     "script_injection"
+    ],
+    "limits": []
+   },
+   "site_files": {
+    "description": "Files of plugins, themes, and WordPress itself that aren't PHP, and PHP files deeper than the routes for them reach.",
+    "limits": [
+     {
+      "name": "site-files-missing",
+      "by": "ip",
+      "max": 10,
+      "window": 3600,
+      "distinct": "path",
+      "outcome": "not_found",
+      "verdict": "challenge",
+      "flag_ttl": 3600,
+      "min_failure_ratio": 0.8,
+      "passable": true,
+      "description": "Different files that don't exist, asked for from one address, and hardly any that do: someone guessing which plugins the site has. Passable, because a page can point at missing files too."
+     }
+    ]
+   },
+   "site_scripts": {
+    "description": "PHP files of plugins, themes, and WordPress itself. A reader's browser may load a few. One oddity is enough for a challenge here, such as a script's user agent or a missing header. A stray quote in a search, a double slash in a theme's link, and Tor each count for less than that.",
+    "challenge_at": 25,
+    "weights": {
+     "sql_probe": 20,
+     "path_variant": 20,
+     "tor": 20
+    },
+    "limits": [
+     {
+      "name": "site-scripts-missing",
+      "by": "ip",
+      "max": 5,
+      "window": 3600,
+      "distinct": "path",
+      "outcome": "not_found",
+      "verdict": "challenge",
+      "flag_ttl": 3600,
+      "passable": true,
+      "description": "Different PHP files that don't exist, asked for from one address: someone guessing which plugins the site has. Passable, because an office shares an address."
+     },
+     {
+      "name": "site-scripts-walked",
+      "by": "ip",
+      "max": 10,
+      "window": 3600,
+      "distinct": "path",
+      "verdict": "challenge",
+      "passable": true,
+      "description": "Different PHP files asked for from one address, whatever the site answered. Every reader loads the same few, so a shared address doesn't add up. Passable, in case your pages load more."
+     }
+    ]
+   },
+   "page_password": {
+    "description": "Opening a page that has a password, which posts to /wp-login.php?action=postpass. Its visitors share one password and have no account, so a class can open it together. The path can't tell it from a sign-in, so the WordPress plugin names this action.",
+    "limits": [
+     {
+      "name": "page-password-ip",
+      "by": "ip",
+      "max": 60,
+      "window": 300,
+      "verdict": "challenge",
+      "passable": true,
+      "description": "Tries from one address in five minutes. Passable, and it sets no flag, because a school shares an address."
+     }
+    ]
+   },
+   "mixed_form": {
+    "description": "A request that is two things at once: a WooCommerce sign-in, reset, or registration form together with a saved card, a comment, or a REST call, or a REST call named with ?rest_route= at the address of another page. WordPress may act on both, and each has limits that the other's action lacks. No page sends one, so it's refused. The WordPress plugin names this action.",
+    "challenge_at": 0,
+    "block_at": 0,
+    "limits": []
+   },
+   "xmlrpc": {
+    "description": "XML-RPC, which attackers use to guess passwords and to send pingbacks at other sites. Its callers are programs, and no program solves a challenge, so each limit stops them.",
+    "limits": [
+     {
+      "name": "xmlrpc-ip-failures",
+      "by": "ip",
+      "max": 10,
+      "window": 3600,
+      "outcome": "failure",
+      "verdict": "challenge",
+      "description": "Failed sign-ins over XML-RPC from one address."
+     },
+     {
+      "name": "xmlrpc-ip-rate",
+      "by": "ip",
+      "max": 60,
+      "window": 300,
+      "verdict": "challenge",
+      "description": "Calls from one address in five minutes."
+     },
+     {
+      "name": "xmlrpc-failure-surge",
+      "by": "all",
+      "max": 30,
+      "window": 600,
+      "outcome": "failure",
+      "verdict": "challenge",
+      "min_failure_ratio": 0.7,
+      "description": "XML-RPC sign-ins failing far more than usual, from many addresses."
+     },
+     {
+      "name": "xmlrpc-surge",
+      "by": "all",
+      "max": 300,
+      "window": 600,
+      "verdict": "challenge",
+      "surge_factor": 5,
+      "baseline_windows": 144,
+      "description": "Calls far above the usual rate: a pingback flood that uses your site against another."
+     }
+    ]
+   },
+   "users": {
+    "description": "Reading author records. The editor reads a few, and a script that collects sign-in names walks their numbers or the list's pages. A single page of the list looks like anyone's, so to hide it, turn it off in WordPress for visitors who aren't signed in.",
+    "limits": [
+     {
+      "name": "users-refused",
+      "by": "ip",
+      "max": 5,
+      "window": 3600,
+      "distinct": "path",
+      "outcome": "failure",
+      "verdict": "challenge",
+      "description": "Different author records one address may not read."
+     },
+     {
+      "name": "users-missing",
+      "by": "ip",
+      "max": 5,
+      "window": 3600,
+      "distinct": "path",
+      "outcome": "not_found",
+      "verdict": "challenge",
+      "description": "Different author records that don't exist, asked for from one address."
+     },
+     {
+      "name": "users-read",
+      "by": "ip",
+      "max": 30,
+      "window": 600,
+      "distinct": "path",
+      "verdict": "challenge",
+      "passable": true,
+      "description": "Different author records read from one address in ten minutes. Passable, because a newsroom shares an address."
+     },
+     {
+      "name": "users-rate",
+      "by": "ip",
+      "max": 100,
+      "window": 600,
+      "verdict": "challenge",
+      "passable": true,
+      "description": "Requests for authors from one address in ten minutes, whatever they name. A script that walks the list with ?page= or ?include= stays on one path."
+     }
+    ]
+   },
+   "unread_session": {
+    "description": "Posts to a session or token path with a body Oluso can't read, so a password in it can't be seen.",
+    "limits": [
+     {
+      "name": "unread-session-ip-failures",
+      "by": "ip",
+      "max": 10,
+      "window": 900,
+      "outcome": "failure",
+      "verdict": "challenge",
+      "description": "Posts refused at session and token paths, from one address, with a body Oluso can't read: someone guessing passwords and hiding them."
+     },
+     {
+      "name": "unread-session-ip-rate",
+      "by": "ip",
+      "max": 600,
+      "window": 900,
+      "verdict": "challenge",
+      "description": "Posts to session and token paths from one address with a body Oluso can't read, refused or not. Raise max if many people behind one address save big sessions."
+     },
+     {
+      "name": "unread-session-client-spread",
+      "by": "fingerprint",
+      "max": 10,
+      "window": 900,
+      "distinct": "ip",
+      "min_distinct": 10,
+      "outcome": "failure",
+      "verdict": "challenge",
+      "min_failure_ratio": 0.8,
+      "description": "One client setup refused at session and token paths from many addresses, nearly every time, with bodies Oluso can't read: a password spray over proxies."
+     },
+     {
+      "name": "unread-session-surge",
+      "by": "all",
+      "max": 30,
+      "window": 600,
+      "outcome": "failure",
+      "verdict": "challenge",
+      "min_failure_ratio": 0.7,
+      "description": "Posts with a body Oluso can't read, refused at session and token paths far more than usual, from any address."
+     }
+    ]
+   },
+   "checkout": {
+    "description": "Payments. The WordPress plugin reports card_declined when the shopper's own request fails to pay. The limits on declines are in global_limits.",
+    "limits": [
+     {
+      "name": "checkout-decline-surge",
+      "by": "all",
+      "max": 30,
+      "window": 600,
+      "outcome": "card_declined",
+      "verdict": "challenge",
+      "min_failure_ratio": 0.5,
+      "description": "Payments declined far more than usual across the whole checkout."
+     }
+    ]
+   },
+   "batch": {
+    "description": "Many REST calls in one request. The plugin reports one declined card for all of them, and the cart block and the editor never pay in a batch, so these limits stop a card tester sooner than the ones in global_limits.",
+    "limits": [
+     {
+      "name": "batch-ip-declines",
+      "by": "ip",
+      "max": 1,
+      "window": 3600,
+      "outcome": "card_declined",
+      "verdict": "challenge",
+      "flag_ttl": 3600,
+      "passable": true,
+      "description": "A batch with a declined card from one address. Passable, because many shoppers can share an address."
+     },
+     {
+      "name": "batch-ip-declines-many",
+      "by": "ip",
+      "max": 4,
+      "window": 3600,
+      "outcome": "card_declined",
+      "verdict": "challenge",
+      "flag_ttl": 3600,
+      "description": "Batch after batch with a declined card from one address: as many as 100 cards."
+     },
+     {
+      "name": "batch-session-declines",
+      "by": "session",
+      "max": 3,
+      "window": 3600,
+      "outcome": "card_declined",
+      "verdict": "block",
+      "flag_ttl": 3600,
+      "description": "Batches with a declined card in one session."
+     }
+    ]
+   },
+   "save_card": {
+    "description": "Saving a card to an account. Nothing reports a declined one, so every try counts. The WordPress plugin names this action wherever the form posts.",
+    "limits": [
+     {
+      "name": "save-card-session",
+      "by": "session",
+      "max": 5,
+      "window": 3600,
+      "verdict": "challenge",
+      "description": "Cards saved in one session in an hour."
+     },
+     {
+      "name": "save-card-ip",
+      "by": "ip",
+      "max": 15,
+      "window": 3600,
+      "verdict": "challenge",
+      "passable": true,
+      "description": "Cards saved from one address in an hour. Passable, because many people can share an address."
+     }
+    ]
+   }
+  },
+  "global_limits": [
+   {
+    "name": "not-found-spray",
+    "by": "ip",
+    "max": 20,
+    "window": 600,
+    "outcome": "not_found",
+    "verdict": "challenge",
+    "flag_ttl": 3600,
+    "description": "One address asking for many pages that don't exist: a scanner."
+   },
+   {
+    "name": "client-not-found-spread",
+    "by": "fingerprint_ips",
+    "max": 30,
+    "window": 3600,
+    "outcome": "not_found",
+    "verdict": "challenge",
+    "min_failure_ratio": 0.3,
+    "description": "One client setup missing pages from many addresses, nearly every time: a scanner on rotating proxies."
+   },
+   {
+    "name": "ip-rate",
+    "by": "ip",
+    "max": 120,
+    "window": 60,
+    "verdict": "challenge",
+    "passable": true,
+    "assets_as_one": 5,
+    "description": "Requests per minute from one address, with five images, scripts, or other page assets counting as one. Passable, because a carrier or office address carries many people."
+   },
+   {
+    "name": "many-tools",
+    "by": "ip",
+    "max": 4,
+    "window": 3600,
+    "distinct": "fingerprint",
+    "outcome": "not_found",
+    "verdict": "challenge",
+    "flag_ttl": 86400,
+    "description": "Several different clients missing pages from one address: one machine running several tools."
+   },
+   {
+    "name": "server-error-spray",
+    "by": "ip",
+    "max": 10,
+    "window": 600,
+    "outcome": "error",
+    "verdict": "challenge",
+    "min_failure_ratio": 0.5,
+    "description": "One address causing server errors over and over: someone probing for a weak spot."
+   },
+   {
+    "name": "session-clone",
+    "by": "session_clients",
+    "max": 2,
+    "window": 3600,
+    "verdict": "challenge",
+    "passable": true,
+    "description": "A signed-in session used by three different programs, such as a cookie copied from a browser into scripts. The second is WordPress itself: Site Health and the file editor call the site with the signed-in person's cookies. Passable, because a designer who previews phones in a browser's developer tools changes programs too. A script can't open the puzzle."
+   },
+   {
+    "name": "session-clone-many",
+    "by": "session_clients",
+    "max": 12,
+    "window": 3600,
+    "verdict": "block",
+    "description": "A signed-in session used by more programs than a browser's developer tools offer devices: a copied cookie sent from many tools, or from one that keeps changing its name. A solved puzzle doesn't lift this. It lifts by itself once the past hour holds 12 or fewer."
+   },
+   {
+    "name": "sign-in-failures-ip",
+    "by": "ip",
+    "max": 10,
+    "window": 900,
+    "outcome": "sign_in_failed",
+    "verdict": "challenge",
+    "passable": true,
+    "description": "Failed sign-ins from one address where no route expects one, such as admin-ajax.php. Passable, because an office can share the address."
+   },
+   {
+    "name": "sign-in-failures-ip-many",
+    "by": "ip",
+    "max": 30,
+    "window": 3600,
+    "outcome": "sign_in_failed",
+    "verdict": "challenge",
+    "flag_ttl": 3600,
+    "min_failure_ratio": 0.5,
+    "description": "The same, past what a shared address sees, when little else comes from it."
+   },
+   {
+    "name": "sign-in-failures-spread",
+    "by": "fingerprint_ips",
+    "max": 10,
+    "window": 3600,
+    "outcome": "sign_in_failed",
+    "verdict": "challenge",
+    "flag_ttl": 3600,
+    "min_failure_ratio": 0.8,
+    "description": "One client setup failing to sign in from many addresses, nearly every time: a password spray over proxies."
+   },
+   {
+    "name": "declines-session",
+    "by": "session",
+    "max": 3,
+    "window": 3600,
+    "outcome": "card_declined",
+    "verdict": "challenge",
+    "passable": true,
+    "description": "Declined cards in one session. Passable, because a shopper's own card can fail a few times."
+   },
+   {
+    "name": "declines-session-many",
+    "by": "session",
+    "max": 8,
+    "window": 3600,
+    "outcome": "card_declined",
+    "verdict": "block",
+    "flag_ttl": 3600,
+    "description": "Declined cards in one session, past what a shopper tries: card testing."
+   },
+   {
+    "name": "declines-ip",
+    "by": "ip",
+    "max": 5,
+    "window": 3600,
+    "outcome": "card_declined",
+    "verdict": "challenge",
+    "passable": true,
+    "description": "Declined cards from one address. Passable, because many shoppers can share an address."
+   },
+   {
+    "name": "declines-ip-many",
+    "by": "ip",
+    "max": 20,
+    "window": 3600,
+    "outcome": "card_declined",
+    "verdict": "challenge",
+    "flag_ttl": 3600,
+    "description": "Declined cards from one address, past what a shared one sees."
+   },
+   {
+    "name": "declines-card",
+    "by": "card",
+    "max": 3,
+    "window": 86400,
+    "outcome": "card_declined",
+    "verdict": "block",
+    "flag_ttl": 86400,
+    "description": "One card declined again and again: someone guessing its expiry date or security code."
+   }
+  ],
+  "keys": {
+   "card": {
+    "description": "The card fingerprint your payment processor returns."
+   }
+  },
+  "outcomes": {
+   "sign_in_failed": "failure",
+   "card_declined": "failure"
+  }
+ },
+ "report": "Found      WordPress, WooCommerce\nRoutes     59 to limit, 0 others\n  sign-in                   POST            /wp-login.php                                                                        WordPress\n  comment                   POST            /wp-comments-post.php                                                                WordPress\n  sign-in-page              any             /wp-login.php                                                                        WordPress\n  admin-ajax                any             /wp-admin/admin-ajax.php                                                             WordPress\n  save-post-classic         POST PUT PATCH  /wp-admin/post.php                                                                   WordPress\n  admin                     any             /wp-admin/                                                                           WordPress\n  xmlrpc                    any             /xmlrpc.php                                                                          WordPress\n  current-user              any             /wp-json/wp/v2/users/me                                                              WordPress\n  user-list                 any             /wp-json/wp/v2/users                                                                 WordPress\n  save-post                 POST PUT PATCH  /wp-json/wp/v2/posts                                                                 WordPress\n  save-page                 POST PUT PATCH  /wp-json/wp/v2/pages                                                                 WordPress\n  rest-api                  any             /wp-json/                                                                            WordPress\n  uploads                   GET HEAD        /wp-content/uploads/                                                                 WordPress\n  plugin-version            GET HEAD        /{content}/plugins/{plugin}/readme.txt                                               WordPress\n  plugin-changes            GET HEAD        /{content}/plugins/{plugin}/changelog.txt                                            WordPress\n  theme-version             GET HEAD        /{content}/themes/{theme}/readme.txt                                                 WordPress\n  plugin-scripts            GET HEAD        /wp-content/plugins/{plugin}/{file}.php                                              WordPress\n  plugin-scripts-2          GET HEAD        /wp-content/plugins/{plugin}/{folder_1}/{file}.php                                   WordPress\n  plugin-scripts-3          GET HEAD        /wp-content/plugins/{plugin}/{folder_1}/{folder_2}/{file}.php                        WordPress\n  plugin-scripts-4          GET HEAD        /wp-content/plugins/{plugin}/{folder_1}/{folder_2}/{folder_3}/{file}.php             WordPress\n  plugin-scripts-5          GET HEAD        /wp-content/plugins/{plugin}/{folder_1}/{folder_2}/{folder_3}/{folder_4}/{file}.php  WordPress\n  theme-scripts             GET HEAD        /wp-content/themes/{theme}/{file}.php                                                WordPress\n  theme-scripts-2           GET HEAD        /wp-content/themes/{theme}/{folder_1}/{file}.php                                     WordPress\n  theme-scripts-3           GET HEAD        /wp-content/themes/{theme}/{folder_1}/{folder_2}/{file}.php                          WordPress\n  theme-scripts-4           GET HEAD        /wp-content/themes/{theme}/{folder_1}/{folder_2}/{folder_3}/{file}.php               WordPress\n  theme-scripts-5           GET HEAD        /wp-content/themes/{theme}/{folder_1}/{folder_2}/{folder_3}/{folder_4}/{file}.php    WordPress\n  core-php                  GET HEAD        /wp-includes/js/{file}.php                                                           WordPress\n  core-php-2                GET HEAD        /wp-includes/js/{folder_1}/{file}.php                                                WordPress\n  plugin-files              GET HEAD        /wp-content/plugins/                                                                 WordPress\n  theme-files               GET HEAD        /wp-content/themes/                                                                  WordPress\n  core-scripts              GET HEAD        /wp-includes/js/                                                                     WordPress\n  current-user-index        any             /index.php/wp-json/wp/v2/users/me                                                    WordPress\n  user-list-index           any             /index.php/wp-json/wp/v2/users                                                       WordPress\n  save-post-index           POST PUT PATCH  /index.php/wp-json/wp/v2/posts                                                       WordPress\n  save-page-index           POST PUT PATCH  /index.php/wp-json/wp/v2/pages                                                       WordPress\n  rest-api-index            any             /index.php/wp-json/                                                                  WordPress\n  rest-sign-in-guess        POST            /wp-json/                                                                            WordPress\n  rest-session-guess        POST            /wp-json/                                                                            WordPress\n  rest-sign-in-guess-index  POST            /index.php/wp-json/                                                                  WordPress\n  rest-session-guess-index  POST            /index.php/wp-json/                                                                  WordPress\n  sign-in-guess             POST            /                                                                                    WordPress\n  session-guess             POST            /                                                                                    WordPress\n  unread-sign-in-guess      POST            /                                                                                    WordPress\n  unread-guess              POST            /                                                                                    WordPress\n  save-card                 POST            /my-account/add-payment-method/                                                      WooCommerce\n  store-lost-password       POST            /my-account/lost-password/                                                           WooCommerce\n  store-account-pages       POST            /my-account/{page}                                                                   WooCommerce\n  store-account             POST            /my-account/                                                                         WooCommerce\n  checkout-block            any             /wp-json/wc/store/v1/checkout                                                        WooCommerce\n  checkout-block-old        any             /wp-json/wc/store/checkout                                                           WooCommerce\n  cart-batch                any             /wp-json/wc/store/v1/batch                                                           WooCommerce\n  cart-batch-old            any             /wp-json/wc/store/batch                                                              WooCommerce\n  rest-batch                any             /wp-json/batch/v1                                                                    WooCommerce\n  checkout                  POST            /checkout/                                                                           WooCommerce\n  checkout-block-index      any             /index.php/wp-json/wc/store/v1/checkout                                              WooCommerce\n  checkout-block-old-index  any             /index.php/wp-json/wc/store/checkout                                                 WooCommerce\n  cart-batch-index          any             /index.php/wp-json/wc/store/v1/batch                                                 WooCommerce\n  cart-batch-old-index      any             /index.php/wp-json/wc/store/batch                                                    WooCommerce\n  rest-batch-index          any             /index.php/wp-json/batch/v1                                                          WooCommerce\nSessions   wordpress_logged_in_*, wp_woocommerce_session_*\nWrote      oluso-policy.json, in shadow mode\nNext       Wire it in: https://github.com/bluman1/oluso/blob/main/clients/wordpress/README.md\n           Report outcomes: https://github.com/bluman1/oluso#6-tell-oluso-how-each-request-went\n"
+}

@@ -207,6 +207,42 @@ class PathTests(EvasionCase):
     def test_scanner_path_with_a_path_parameter(self):
         self.assertStopped(req("/.git;x/config", host=API))
 
+    # A WordPress site's readers load its theme, scripts, and images from /wp-content/ and /wp-includes/.
+    def test_page_assets_under_a_platform_folder_are_not_scanning(self):
+        for path in ("/wp-content/themes/x/style.css", "/wp-includes/js/jquery/jquery.min.js",
+                     "/wp-content/uploads/2026/01/photo.JPG", "/wp-content/fonts/a.woff2", "/owa/auth/logon.png"):
+            with self.subTest(path=path):
+                self.assertNotIn("scanner_path", keys(req(path, host=API)))
+
+    # A page cache names a folder for the site it holds, and .pl and .py are country domains as well as scripts.
+    def test_a_cache_folder_named_for_a_site_is_not_a_script(self):
+        for site in ("example.pl", "www.example.pl", "example.com.pl", "example.py", "example.com.py"):
+            for path in (f"/wp-content/cache/background-css/1/{site}/wp-content/themes/t/style.css",
+                         f"/wp-content/cache/min/1/{site}/app.js"):
+                with self.subTest(path=path):
+                    self.assertNotIn("scanner_path", keys(req(path, host=API)))
+
+    def test_a_visitor_whose_page_loads_from_such_a_folder_is_left_alone(self):
+        for site in ("example.pl", "example.com.py"):
+            paths = [f"/wp-content/cache/background-css/1/{site}/wp-content/themes/t/style{i}.css" for i in range(10)]
+            for path in ["/", *paths, "/"]:
+                with self.subTest(path=path):
+                    self.assertEqual(self.engine.decide(req(path, host=API)).verdict, "allow")
+
+    # Caught: a scanner fetching the folder's files that aren't page assets.
+    def test_platform_folder_files_that_arent_assets(self):
+        for path in ("/wp-content/debug.log", "/wp-content/plugins/x/readme.txt", "/wp-includes/wlwmanifest.xml",
+                     "/wp-content/uploads/evil.php/style.css", "/wp-content/x.php;.css", "/wp-json/wp/v2/users",
+                     "/cgi-bin/luci/style.css", "/wp-content/style.css%0a"):
+            with self.subTest(path=path):
+                self.assertIn("scanner_path", keys(req(path, host=API)))
+
+    # Caught: hidden folders and secret files count whatever the file type.
+    def test_assets_in_hidden_folders_or_named_like_secrets(self):
+        for path in ("/.git/logo.png", "/.aws/x.css", "/.env.js", "/wp-content/../.env.css", "/wp-config.php.css"):
+            with self.subTest(path=path):
+                self.assertIn("scanner_path", keys(req(path, host=API)))
+
     # One request for a file the word list lacks looks like any other path. Not-found limits need more of them.
     @unittest.expectedFailure
     def test_scanner_path_not_on_the_list(self):
@@ -306,9 +342,11 @@ class MarkerTests(EvasionCase):
     """injection_probe."""
 
     def test_capitals_and_percent_encoding(self):
-        for value in ("%3CSCRIPT%3E", "%253Cscript%253E", "..%2F..%2F"):
+        # A script tag in the URL raises script_injection, the stronger signal, in place of injection_probe.
+        for value, key in (("%3CSCRIPT%3E", "script_injection"), ("%253Cscript%253E", "script_injection"),
+                           ("..%2F..%2F", "injection_probe")):
             with self.subTest(value=value):
-                self.assertIn("injection_probe", keys(req("/", query="q=" + value)))
+                self.assertIn(key, keys(req("/", query="q=" + value)))
 
     # Caught: markers are searched in the parsed JSON values too.
     def test_marker_in_json_unicode_escapes(self):
@@ -575,6 +613,86 @@ class BodyReadingTests(EvasionCase):
                      f'{encoded}\r\n--{b}--\r\n',
                      f'junk\r\n--{b}\r\nContent-Disposition: form-data; name="q"\r\n\r\n7\r\n--{b}--\r\n'):
             self.assertIn("unread_input", keys(self.multipart_body(body)), repr(body[:60]))
+
+    # Let through: the part headers that apps' HTTP libraries write and browsers don't (OkHttp, Retrofit, .NET, Dart,
+    # Apache HttpClient), since every parser reads the same field from them. Caught: the same headers when a parser
+    # that obeys them would read another value than one that doesn't.
+    def test_part_headers_that_apps_write(self):
+        b = self.BOUNDARY
+
+        def unread(*lines, disposition='form-data; name="q"', value="caf\u00e9"):
+            head = "\r\n".join([f"Content-Disposition: {disposition}", *lines])
+            return "unread_input" in keys(self.multipart_body(f"--{b}\r\n{head}\r\n\r\n{value}\r\n--{b}--\r\n"))
+
+        binary, base64_ = "Content-Transfer-Encoding: binary", "Content-Transfer-Encoding: base64"
+        text = "Content-Type: text/plain; charset="
+        for lines in (["Content-Length: 5"], [binary, text + "UTF-8", "Content-Length: 5"],
+                      ["Content-Transfer-Encoding: 8bit", text + "ISO-8859-1"], ["content-transfer-encoding: 7bit"]):
+            self.assertFalse(unread(*lines), lines)
+        for disposition in ("form-data; name=q", "form-data; name=q; filename=a.txt"):
+            self.assertFalse(unread(disposition=disposition), disposition)
+        self.assertFalse(unread("Content-Type: image/png", "Content-Length: 99", binary,
+                                disposition='form-data; name="q"; filename="a.png"'))
+        for lines in (["Content-Length: 4"], ["Content-Length: 6"], ["Content-Length: 05"], ["Content-Length: +5"],
+                      ["Content-Length: 5", "Content-Length: 5"], [base64_], [binary, base64_], [text + "utf-16"],
+                      ["Content-Type: application/json"], ["Content-Language: en"]):
+            self.assertTrue(unread(*lines), lines)
+        for disposition in ("form-data; name='q'", "form-data; name=q r", "form-data; name=q; name=r",
+                            "form-data; name=q; filename*=utf-8''a.txt", "form-data; name=q\\"):
+            self.assertTrue(unread(disposition=disposition), disposition)
+
+    # Caught: a length shorter than the value would hide the rest of it from a parser that reads no further, and a
+    # payload in either half is judged.
+    def test_part_length_that_cuts_a_payload_short(self):
+        b = self.BOUNDARY
+        request = self.multipart_body(f'--{b}\r\nContent-Disposition: form-data; name="q"\r\nContent-Length: 1\r\n\r\n'
+                                      f"{SQL}\r\n--{b}--\r\n")
+        self.assertTrue({"sql_injection", "unread_input"} <= keys(request))
+
+    # Caught: bytes that aren't UTF-8 reach Oluso as U+FFFD, three bytes for each one the app got. A length that fits
+    # the replaced text makes an app that obeys it read on, over the next boundary and into a file, whose content isn't
+    # judged. So no length is trusted over such a value.
+    def test_part_length_over_bytes_that_are_not_utf_8(self):
+        b = self.BOUNDARY
+        file = (f'\r\n--{b}\r\nContent-Disposition: form-data; name="f"; filename="a.txt"\r\n\r\n'
+                f"{SQL}".encode())
+        size = len(file) // 2 + 1  # so that three times as many bytes run to the end of the payload
+        value = b"\xff" * size
+        head = f'--{b}\r\nContent-Disposition: form-data; name="q"\r\nContent-Length: {{}}\r\n\r\n'
+        end = f"\r\n--{b}--\r\n".encode()
+        self.assertIn(SQL.encode(), (value + file + end)[:3 * size])  # what the app reads as q
+        for length in (3 * size, size):
+            body = head.format(length).encode() + value + file + end
+            request = self.multipart_body(body.decode("utf-8", "replace"))
+            self.assertNotIn(SQL, request.parsed.values)
+            self.assertIn("unread_input", keys(request), length)
+        without = (head.replace("\r\nContent-Length: {}", "").encode() + value + file + end).decode("utf-8", "replace")
+        self.assertNotIn("unread_input", keys(self.multipart_body(without)))
+
+    # Caught: a run in a body whose media type isn't JSON, whatever else the header says, since an app may read a form
+    # from it. A run that ends in = is an empty field to such an app, so its name is read under any type.
+    def test_one_string_counts_only_as_json(self):
+        types = {"application/json": True, "application/json; charset=utf-8": True, "Application/JSON ;a=b": True,
+                 "application/vnd.api+json": True, "application/x-www-form-urlencoded; a=json": False,
+                 "text/plain; a=application/json": False, "application/x-json": False, "application/jsonp": False,
+                 "application/x-www-form-urlencoded, text/a+json": False, "json": False, "+json": False}
+        for content_type, plain in types.items():
+            for body in ("cGFzc3dvcmQ", "password="):
+                request = post(body, headers=chrome_headers(**{"Content-Type": content_type}))
+                with self.subTest(content_type=content_type, body=body):
+                    self.assertEqual("unread_input" not in keys(request), plain)
+                    self.assertEqual(request.parsed.names, ["password"] if body == "password=" else [])
+
+    # Let through: a body labeled JSON that is one run of base64, hex, or a token, as apps send that encrypt their
+    # bodies. Caught: anything else labeled JSON that doesn't parse.
+    def test_json_that_is_one_string_without_quotes(self):
+        for body in ("U2FsdGVkX1+vupppZksvRf5pq5g5XjFRIipRkwB0K1Y=", "eyJhbGciOiJkaXIifQ..aXY.Y2lwaGVy.dGFn", "0a1b=="):
+            request = post(body, headers=chrome_headers(**{"Content-Type": "application/json"}))
+            self.assertNotIn("unread_input", keys(request), body)
+            self.assertIn(body, request.parsed.values)
+        for body in ("a b", "a===", "=a", "'a'", "a&b=c", "{a", "[a", "a,b", "caf\u00e9"):
+            request = post(body, headers=chrome_headers(**{"Content-Type": "application/json"}))
+            self.assertIn("unread_input", keys(request), body)
 
     # Caught: a quoted name may hold "filename=", which only a parser that ignores quotes reads as a file name.
     def test_quoted_name_holding_a_file_name(self):
@@ -1306,7 +1424,11 @@ class MultipartAgainstDjangoTests(unittest.TestCase):
               "Content-Type: text/plain; charset=utf-16\r\n", ' name="h"', 'filename="z"', 'filename=""',
               'Content-Disposition: form-data; name="a; filename=b"',
               'Content-Disposition: form-data; name="e"; filename=""',
-              'name="_charset_"']
+              'name="_charset_"', "Content-Length: 2\r\n", "Content-Length: 1\r\n",
+              "Content-Transfer-Encoding: binary\r\n", "Content-Transfer-Encoding: 8bit\r\n",
+              "Content-Type: text/plain; charset=ISO-8859-1\r\n",
+              "Content-Disposition: form-data; name=i", "Content-Disposition: form-data; name=j; filename=b.txt",
+              "Content-Disposition: form-data; name='k'"]
 
     @staticmethod
     def django_fields(body, content_type):
@@ -1328,7 +1450,10 @@ class MultipartAgainstDjangoTests(unittest.TestCase):
             content_type = rng.choice([f"multipart/form-data; boundary={b}", f'multipart/form-data; boundary="{b}"',
                                        f"multipart/form-data; charset=utf-8; boundary={b}"])
             if rng.random() < 0.5:
-                body = "".join(f'--{b}\r\nContent-Disposition: form-data; name="f{n}"\r\n\r\nv{n}\r\n'
+                more = rng.choice(["", "", "Content-Length: 2\r\n", "Content-Transfer-Encoding: binary\r\n",
+                                   "Content-Type: text/plain; charset=ISO-8859-1\r\nContent-Length: 2\r\n"])
+                quote = rng.choice(['"', '"', ""])
+                body = "".join(f"--{b}\r\nContent-Disposition: form-data; name={quote}f{n}{quote}\r\n{more}\r\nv{n}\r\n"
                                for n in range(rng.randint(1, 3))) + f"--{b}--\r\n"
                 for _ in range(rng.randint(0, 3)):
                     i = rng.randrange(len(body) + 1)

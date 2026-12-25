@@ -1,0 +1,108 @@
+{
+ "show_ips": false,
+ "fields": [
+  "ts",
+  "app",
+  "host",
+  "method",
+  "path",
+  "country",
+  "asn",
+  "route",
+  "action",
+  "verdict",
+  "enforced",
+  "score",
+  "signals",
+  "limits",
+  "trust",
+  "policy",
+  "rulepack",
+  "reference",
+  "shadow_rules"
+ ],
+ "found": 29,
+ "apps": [
+  {
+   "name": "python",
+   "lines": 59,
+   "too_long": 0,
+   "policy": null,
+   "policy_file": null,
+   "before": null,
+   "before_file": null
+  }
+ ],
+ "rows": [
+  [
+   1766613660123,
+   0,
+   "shop.example.com",
+   "POST",
+   "/signup",
+   "IN",
+   64503,
+   "sign-up",
+   "signup",
+   "allow",
+   false,
+   10,
+   [],
+   [],
+   null,
+   "store-2",
+   "generic-2026.12",
+   "r00027",
+   [
+    "disposable-mail-domain"
+   ]
+  ],
+  [
+   1766649600123,
+   0,
+   "shop.example.com",
+   "GET",
+   "/admin-backup/db.sql",
+   "GB",
+   64504,
+   "decoy",
+   null,
+   "block",
+   true,
+   100,
+   [
+    "decoy"
+   ],
+   [],
+   null,
+   "store-2",
+   "generic-2026.12",
+   "r00028",
+   []
+  ],
+  [
+   1766653200123,
+   0,
+   "shop.example.com",
+   "GET",
+   "/reviews?x=<script>alert(1)</script>&y=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+   "NG",
+   64505,
+   "reviews",
+   "review",
+   "challenge",
+   true,
+   45,
+   [
+    "injection_probe"
+   ],
+   [],
+   null,
+   "store-2",
+   "generic-2026.12",
+   "r00029",
+   []
+  ]
+ ],
+ "page": "sha256:ec7f15003d8c65a50eabfb7f7adecbd9cc051c26eaaba3805bce677fb2b06cff"
+}

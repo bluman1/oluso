@@ -21,6 +21,36 @@
       "type": "string",
       "description": "oluso:community for the shared rules, oluso:default for the defaults alone, or a path relative to this file."
     },
+    "remove": {
+      "type": "object",
+      "description": "Entries of the pack this one extends to leave out, by list, such as a scanner you hired.",
+      "propertyNames": {
+        "enum": [
+          "oob_domains",
+          "scanner_paths",
+          "bad_user_agents",
+          "bad_user_agent_markers",
+          "scanner_user_agent_markers",
+          "automation_markers",
+          "tool_user_agent_prefixes",
+          "disposable_email_domains",
+          "tor_exit_ips",
+          "internal_hostnames",
+          "internal_host_suffixes",
+          "wildcard_dns_suffixes",
+          "open_redirectors",
+          "injection_markers",
+          "header_markers",
+          "tool_headers"
+        ]
+      },
+      "additionalProperties": {
+        "type": "array",
+        "items": {
+          "type": "string"
+        }
+      }
+    },
     "oob_domains": {
       "type": "array",
       "items": {
@@ -40,6 +70,12 @@
       }
     },
     "bad_user_agent_markers": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "scanner_user_agent_markers": {
       "type": "array",
       "items": {
         "type": "string"
@@ -101,6 +137,13 @@
     },
     "header_markers": {
       "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "tool_headers": {
+      "type": "array",
+      "description": "Headers only an attack tool sends: a name, or a name, a colon, and text the value holds.",
       "items": {
         "type": "string"
       }

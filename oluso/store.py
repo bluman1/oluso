@@ -7,6 +7,7 @@ import sqlite3
 import threading
 import time
 import uuid
+from bisect import bisect_right
 from collections import OrderedDict, deque
 from typing import List, Optional
 
@@ -129,10 +130,9 @@ class MemoryStore:
 
     def count(self, key: str, window: float, now: float) -> int:
         with self._lock:
+            # Hits are kept in the order they came, so the ones in the window are found without reading a flood of them.
             times = self._hits.get(key)
-            if not times:
-                return 0
-            return sum(1 for t in times if t > now - window)
+            return len(times) - bisect_right(times, now - window) if times else 0
 
     def add_member(self, key: str, member: str, window: float, now: float) -> int:
         with self._lock:

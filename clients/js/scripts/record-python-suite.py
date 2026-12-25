@@ -156,6 +156,8 @@ def describe(name, self, args, kwargs):
     call = {"on": "engine", "policy": where[0], "pack": where[1], "salt": self.target_salt.hex(), **(where[2] or {})}
     if name == "decide":
         given = named("req", "action", "target", "account", "keys")
+        if given.pop("not_actions", None):  # only the Python sidecar takes them
+            return None
         account = given["account"]
         if account is not None:
             if not dataclasses.is_dataclass(account):

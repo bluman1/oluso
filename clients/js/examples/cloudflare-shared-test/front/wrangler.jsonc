@@ -1,0 +1,8 @@
+{
+  // Run it with: npx wrangler dev --local -c front/wrangler.jsonc -c shop/wrangler.jsonc -c pay/wrangler.jsonc
+  "name": "oluso-shared-front",
+  "main": "worker.js",
+  "compatibility_date": "2026-06-01",
+  "services": [{ "binding": "SHOP", "service": "oluso-shared-shop" },
+               { "binding": "PAY", "service": "oluso-shared-pay" }]
+}

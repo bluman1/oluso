@@ -10,15 +10,18 @@ import { Address, parseAddress, parseNetwork } from "./ipaddress.js";
 import { parseJson } from "./json.js";
 import { log } from "./log.js";
 import {
-  after, afterLast, before, decimalDigits, head, len, nfkc, sortedText, str, strip, stripEnd, tail, toInt, unquote,
-  unquotePlus } from "./py.js";
+  after, afterLast, before, decimalDigits, head, len, nfkc, partition, sortedText, str, strip, stripEnd, tail, toInt,
+  unquote, unquotePlus } from "./py.js";
 import { IGNORECASE, regex } from "./regex.js";
+import { decodedPath, hasDotSegments } from "./request.js";
 
 const raw = String.raw;
 
 export const DEFAULT_WEIGHTS = {
   ua_missing: 40,
   ua_attack_tool: 80,
+  ua_scanner: 40,
+  attack_tool_header: 80,
   ua_forged: 60,
   ua_automation: 50,
   ua_tool: 25,
@@ -32,7 +35,9 @@ export const DEFAULT_WEIGHTS = {
   client_hints_mismatch: 40,
   client_hints_missing: 30,
   scanner_path: 70,
+  cgi_path: 35,
   injection_probe: 50,
+  script_injection: 70,
   sql_injection: 100,
   sql_probe: 30,
   command_injection: 80,
@@ -58,6 +63,7 @@ export const DEFAULT_WEIGHTS = {
   source_not_allowed: 100,
   flagged_actor: 60,
   path_variant: 30,
+  session_padding: 100,
   jwt_tampered: 100,
   forbidden_field: 100,
   desync_probe: 100,
@@ -70,7 +76,7 @@ export const DEFAULT_WEIGHTS = {
 // Signals that mark an injection attempt. When the app answers one with a server error, the probe found something and
 // the sender is flagged.
 export const PROBE_SIGNALS = new Set([
-  "sql_injection", "sql_probe", "injection_probe", "command_injection", "crlf_injection"]);
+  "sql_injection", "sql_probe", "injection_probe", "script_injection", "command_injection", "crlf_injection"]);
 
 // Signals about what a request carries, not how its client looks. A sender stopped for one of these several times in a
 // row is trying variants until one gets through, so the engine flags it (probe_limit in the policy).
@@ -81,8 +87,8 @@ export const ATTACK_SIGNALS = new Set([...PROBE_SIGNALS, "oob_callback", "oob_ca
 // Signals about how the client looks: its software and its network. Every site checks these for itself, so a stop for
 // them alone isn't shared through caught_elsewhere. A script's user agent on one site says nothing about the browser
 // that the same address uses on another.
-export const CLIENT_SIGNALS = new Set(["ua_missing", "ua_forged", "ua_automation", "ua_tool", "ua_stale_browser",
-  "ua_impossible_version", "ua_header_mismatch", "no_accept_language", "no_fetch_metadata",
+export const CLIENT_SIGNALS = new Set(["ua_missing", "ua_scanner", "ua_forged", "ua_automation", "ua_tool",
+  "ua_stale_browser", "ua_impossible_version", "ua_header_mismatch", "no_accept_language", "no_fetch_metadata",
   "origin_without_fetch_metadata", "fetch_metadata_mismatch", "client_hints_mismatch", "client_hints_missing", "tor",
   "datacenter", "crawler_unverified", "blocked_network"]);
 
@@ -128,23 +134,39 @@ const PLAIN_DESKTOP_CHROME = regex(
   raw`^Mozilla/5\.0 \((?:Windows NT|Macintosh|X11|CrOS)[^)]*\) AppleWebKit/537\.36 \(KHTML, like Gecko\) `
   + raw`Chrome/(\d{1,9})\.(\d{1,9})\.(\d{1,9})\.(\d{1,9}) Safari/537\.36$`);
 const FROZEN_WINDOWS = regex(raw`windows nt 6\.[0-3]`);
+// Firefox 115, a long-support release, is the last Firefox for Windows 7, 8, and 8.1 and for macOS 10.12 to 10.14.
+const FIREFOX_115_SYSTEMS = regex(raw`windows nt 6\.[1-3]|mac os x 10[._]1[2-4](?![0-9])`);
 // Serialized Java, .NET, Python, and PHP objects, at the start of a value or after a prefix such as data:;base64,
 const SERIALIZED = regex(raw`(?:^|[,:;=\s])(?:rO0AB|AAEAAAD/////|gASV|[aA][cC][eE][dD]0005)`
   + raw`|(?:^|[,;=\s])[OC]:\d+:"[\w\\]+":\d+:\{`);
 // An interactsh-style callback hostname: a 20-character id in base32hex, then a 13-character nonce in z-base-32, as one
 // 33-character label. Callback servers run on any domain, so this matches the shape, not the domain.
-const OOB_SHAPE = regex(raw`(?<![a-z0-9-])[0-9a-v]{20}[ybndrfg8ejkmcpqxot1uwisza345h769]{13}\.[a-z0-9-]+`);
+// A build tool's file name can have the shape too: a letter and an MD5 hash, as in v3b9d1c7e...8e1f.main.js. So a label
+// that is an MD5 hash with one character added at either end doesn't count, whatever follows it. The random 13
+// characters of a callback's label fit that about once in 20,000, before its 20-character id. A callback host with a
+// file extension after it still counts, because an app that serves /favicon/<host>.png fetches the host.
+const OOB_LABEL = raw`[0-9a-v]{20}[ybndrfg8ejkmcpqxot1uwisza345h769]{13}`
+  + raw`(?<![0-9a-z][0-9a-f]{32})(?<![0-9a-f]{32}[a-z])\.[a-z0-9-]+`;
+const OOB_SHAPE = regex(raw`(?<![a-z0-9-])` + OOB_LABEL);
+// In a cookie the label must follow //, @, or a space, as a host does in a URL, an address, or a command. A signed
+// cookie is a random token, a dot, and a signature, which can have the shape by chance.
+const OOB_IN_COOKIE = regex(raw`(?://|[@\s])` + OOB_LABEL);
 const SINGLE_LABEL = regex("[a-z0-9_-]+");
 // A token header is JSON, so it starts with { and base64 makes that ey, or ew when whitespace follows the brace.
 const KID_ATTACK = ["../", "..\\", "/dev/", "/etc/", "/proc/", "'", "|", ";", "`", "$("];
 const BAD_HEADER_NAME = regex(raw`[\s\x00-\x1f\x7f]`);
-const FIELD_SPLIT = /[[\].]+/;
+export const FIELD_SPLIT = /[[\].]+/;
 const TRANSFER_CODINGS = new Set(["chunked", "gzip", "x-gzip", "deflate", "compress", "x-compress", "identity"]);
 // Template probes in any engine's syntax: {{7*7}}, ${7*7}, #{7*7}, <%= 7*7 %>, {{7*'7'}}, @(7*7)
 const TEMPLATE_PROBE = regex(raw`(?:\{\{|\$\{|#\{|<%=?|\{%=?|\[\[|@\()\s*\d{1,6}\s*\*\s*['\"]?\d{1,6}['\"]?\s*`
   + raw`(?:\}\}|\}|%>|%\}|\]\]|\))`);
 // An event handler inside a tag, such as <svg onload=...> or <img src=x onerror=...>
 const EVENT_HANDLER = regex(raw`<[a-z][a-z0-9-]*\b[^<>]{0,200}?[\s/\"']on[a-z]{3,20}\s*=`);
+// A script that runs in the page when an app echoes the URL back: a script tag, or a javascript: or vbscript: link as
+// a parameter's value. Browsers drop tabs and line breaks inside a link's scheme, so java%09script: still runs.
+const SCRIPT_TAG = regex(raw`<\s*script\b`);
+const SCRIPT_LINK = regex(raw`(?:^|[?&=])\s*(?:javascript|vbscript)\s*:`);
+const LINK_IGNORED = /[\t\r\n\x00]/g;
 // MongoDB operators that bypass a password check or read data, as a JSON key or a bracketed parameter name.
 const NOSQL_OPERATORS = new Set(["$ne", "$gt", "$gte", "$lt", "$lte", "$in", "$nin", "$not", "$nor", "$or", "$regex",
   "$where", "$exists", "$expr", "$function", "$accumulator", "$elemmatch"]);
@@ -225,7 +247,39 @@ function platformFromUa(lower) {
   return lower.includes("linux") || lower.includes("x11") ? "linux" : null;
 }
 
-/** With browser false (a verified crawler), only the attack tool, automation, and tool checks run. */
+function namesAttackTool(ua, rp) {
+  const lower = ua.toLowerCase();
+  return rp.bad_user_agents.has(ua) || rp.bad_user_agent_markers.some((m) => lower.includes(m));
+}
+
+/**
+ * The entry for the scanner this user agent names, if any. When it names an attack tool too, that one counts.
+ */
+function namedScanner(ua, rp) {
+  const lower = ua.toLowerCase();
+  const entry = rp.scanner_user_agent_markers.find((m) => lower.includes(m));
+  return entry === undefined || namesAttackTool(ua, rp) ? null : entry;
+}
+
+// What the checks on whether a browser is genuine raise.
+const BROWSER_CHECKS = new Set([
+  "ua_forged", "ua_impossible_version", "ua_stale_browser", "ua_header_mismatch", "no_accept_language",
+  "no_fetch_metadata", "origin_without_fetch_metadata", "client_hints_missing", "client_hints_mismatch",
+  "fetch_metadata_mismatch"]);
+
+/**
+ * Several scanners put their name in an old or partial browser string, and the browser checks find fault with it. Then
+ * the name adds nothing on top, so the scanner scores as that string would without it. Otherwise ua_scanner counts. A
+ * name never lowers a score, so copying one into a forged browser string gains a script nothing.
+ */
+function settleScanner(out) {
+  const keys = new Set(out.items.map((s) => s.key));
+  if (keys.has("ua_scanner") && [...keys].some((k) => BROWSER_CHECKS.has(k))) {
+    out.items = out.items.filter((s) => s.key !== "ua_scanner");
+  }
+}
+
+/** With browser false (a verified crawler), only the attack tool, scanner, automation, and tool checks run. */
 function checkUserAgent(req, rp, out, browser = true) {
   const ua = strip(req.user_agent);
   if (!ua || ua === "-") {
@@ -233,9 +287,10 @@ function checkUserAgent(req, rp, out, browser = true) {
     return;
   }
   const lower = ua.toLowerCase();
-  if (rp.bad_user_agents.has(ua) || rp.bad_user_agent_markers.some((m) => lower.includes(m))) {
-    out.add("ua_attack_tool", "user agent of a known attack tool or campaign");
-  }
+  const scanner = namedScanner(ua, rp);
+  if (scanner !== null) { // the reason names the entry, so an owner who hired the scanner can remove it
+    out.add("ua_scanner", `user agent of a scanner that surveys sites or tests them for owners: ${scanner}`);
+  } else if (namesAttackTool(ua, rp)) out.add("ua_attack_tool", "user agent of a known attack tool or campaign");
   const hints = req.header("sec-ch-ua").toLowerCase();
   if (rp.automation_markers.some((m) => lower.includes(m) || hints.includes(m))) {
     out.add("ua_automation", "automation framework in the user agent or client hints");
@@ -266,14 +321,15 @@ function checkUserAgent(req, rp, out, browser = true) {
   const chrome = chromeMajor(lower), firefox = firefoxMajor(lower);
   // Windows 7 and 8 can't run Chrome after 109, so 109 is current for them.
   const frozen = chrome === 109 && FROZEN_WINDOWS.search(lower) !== null;
+  const frozenFirefox = firefox === 115 && FIREFOX_115_SYSTEMS.search(lower) !== null;
   if (chrome !== null && !frozen && chrome < (rp.min_browser_versions.chrome ?? 0)) {
     out.add("ua_stale_browser", `desktop Chrome ${chrome}, which auto-update replaced long ago`);
-  } else if (firefox !== null && firefox < (rp.min_browser_versions.firefox ?? 0)) {
+  } else if (firefox !== null && !frozenFirefox && firefox < (rp.min_browser_versions.firefox ?? 0)) {
     out.add("ua_stale_browser", `desktop Firefox ${firefox}, which auto-update replaced long ago`);
   }
 }
 
-function checkHeaders(req, out) {
+function checkHeaders(req, rp, out) {
   const ua = req.user_agent;
   if (!isBrowserUa(ua)) {
     // A real browser under a user-agent override still sends these. Node's fetch sends Sec-Fetch-Mode alone, so that
@@ -364,6 +420,19 @@ function contentOf(req) {
   let text = unquotePlus(joined).replaceAll("\\/", "/");
   if (text.includes("%")) text += "\n" + unquote(text); // one more level, for a URL inside another URL's parameter
   return nfkc(text).toLowerCase();
+}
+
+/** A script in the path or query, read as an app might decode it: once, and once more for a URL inside a parameter.
+ * No real visitor needs one there, unlike a body, where an editor may save a page's embed code. */
+function urlRunsScript(req) {
+  const text = unquotePlus(req.path + (req.query ? "?" + req.query : ""));
+  const levels = text.includes("%") ? [text, unquote(text)] : [text];
+  for (const given of levels) {
+    const level = nfkc(given).toLowerCase();
+    if (SCRIPT_TAG.search(level) || EVENT_HANDLER.search(level)) return true;
+    if (SCRIPT_LINK.search(level.replace(LINK_IGNORED, ""))) return true;
+  }
+  return false;
 }
 
 /** Read an IPv4 address the way inet_aton does, so 2852039166, 0xa9fea9fe and 0251.0376.0251.0376 all count as
@@ -595,7 +664,10 @@ function checkContent(req, rp, out, fetchesUrls) {
     out.add("oob_callback_shape", "contains a hostname shaped like an interactsh callback, on any domain");
   }
   const slashed = text.replaceAll("\\", "/"); // Windows servers read ..\\..\\ as ../../
-  if (rp.injection_markers.some((m) => text.includes(m) || slashed.includes(m))) {
+  if (urlRunsScript(req)) { // in place of injection_probe: the same test string, where only an attack puts it
+    out.add("script_injection", "the URL carries a script tag, an event handler, or a javascript: link, which "
+      + "runs in the page when the app echoes it");
+  } else if (rp.injection_markers.some((m) => text.includes(m) || slashed.includes(m))) {
     out.add("injection_probe", "contains an injection test string");
   } else if (TEMPLATE_PROBE.search(text)) {
     out.add("injection_probe", "contains a template injection test, such as {{7*7}} or ${7*7}");
@@ -684,11 +756,30 @@ export function headerValues(req) {
   return values.filter(Boolean).map((v) => nfkc(v).toLowerCase());
 }
 
+/** Whether the text holds a callback host, as sent or once its percent-encoding is undone: once, and once more for a
+ * URL inside another URL's parameter. The F of %2F would otherwise run into the host's first label. */
+function namesCallback(shape, text) {
+  const levels = [text];
+  while (levels.at(-1).includes("%") && levels.length < 3) levels.push(unquote(levels.at(-1)));
+  return levels.some((level) => {
+    const read = nfkc(level).toLowerCase(), hostsRead = asHostsRead(read);
+    return shape.search(read) || (hostsRead !== read && shape.search(hostsRead));
+  });
+}
+
 function checkHeaderValues(req, rp, out) {
   const values = headerValues(req), joined = values.join("\n");
   const hostsRead = asHostsRead(joined); // a soft hyphen or 。 in a callback domain, as in the body
   if (rp.oob_pattern.search(joined) || (hostsRead !== joined && rp.oob_pattern.search(hostsRead))) {
     out.add("oob_callback", "a header names an out-of-band callback service used to confirm blind attacks");
+  } else {
+    const sent = Object.keys(req.headers).filter((name) => !HEADER_VALUE_SKIP.has(name))
+      .map((name) => req.headers[name]).join("\n");
+    const cookies = req.cookies().map(([, value]) => value).join("\0"); // \0, so the start of a value isn't a space
+    if (namesCallback(OOB_SHAPE, sent) || namesCallback(OOB_IN_COOKIE, unquotePlus(cookies))) {
+      out.add("oob_callback_shape", "a header or cookie contains a hostname shaped like an interactsh callback, on any "
+        + "domain");
+    }
   }
   if (rp.header_markers.some((m) => joined.includes(m))) {
     out.add("injection_probe", "a header carries an injection test string, such as ${jndi:");
@@ -700,6 +791,16 @@ function checkHeaderValues(req, rp, out) {
     const normal = sqlNormal(head(value, VALUE_WINDOW));
     if (SQL_STRONG.some((p) => p.search(normal))) {
       out.add("sql_injection", "a header or cookie carries SQL injection");
+      return;
+    }
+  }
+}
+
+/** Headers some attack tools add to every request, which give the tool away under any user agent. */
+function checkToolHeaders(req, rp, out) {
+  for (const [name, value] of rp.tool_headers) {
+    if (req.hasHeader(name) && req.header(name).toLowerCase().includes(value)) {
+      out.add("attack_tool_header", `a header only an attack tool sends: ${value ? `${name}: ${value}` : name}`);
       return;
     }
   }
@@ -852,7 +953,7 @@ export function fieldNames(req) {
 const SQUASHED = regex(raw`[_\-\s]`);
 
 /** A field name as frameworks match it: is_admin, isAdmin, is-admin, and IsAdmin are one field. */
-const squash = (name) => SQUASHED.sub(() => "", name.toLowerCase());
+export const squash = (name) => SQUASHED.sub(() => "", name.toLowerCase());
 
 function checkFields(req, forbiddenFields, out) {
   if (!req.body && !req.query) return;
@@ -955,7 +1056,7 @@ const SQL_STRONG = [
   raw`['\"]\s*\)*\s*(?:--[\s-]*|#)$`,
 ].map((p) => regex(p)).concat(ORDER_BY);
 const SQL_PROBE = [
-  raw`^[\w.@-]*['\"\\]+\)*$`, // 1'  admin"  5\\
+  raw`^[\w.@-]*\s*['\"\\]+\)*$`, // 1'  admin"  5\\  3 '
   raw`^['\"]+[\w.@-]*$`, // '1
 ].map((p) => regex(p)).concat(SQLMAP_CHARACTERS);
 const SPACE_RUNS = regex(raw`\s+`);
@@ -1155,12 +1256,99 @@ function checkLimits(req, out) {
 /** Scanner word-list paths, in the raw path and in canonical form, so /%2eenv and /.git;x/config count. An entry inside
  * the matched route's own path prefix is the site's, as /wp-login.php is on a WordPress site that names it as a route,
  * so it doesn't count there. */
+const PAGE_ASSET = /\.(?:css|js|mjs|map|png|jpe?g|gif|svg|webp|avif|ico|bmp|woff2?|ttf|otf|eot|mp4|webm|mp3|ogg)$/;
+const SERVER_SCRIPT = /\.(?:php[0-9]?|phtml|aspx?|ashx|jsp|cgi)(?:\/|$)/;
+// More of what can run a script and hand it the rest of the path. .pl and .py are also country domains, and page caches
+// and image proxies put host names in paths, so www.example.pl/ and https://example.pl/ don't count.
+const PATH_TO_SCRIPT = /\/cgi-bin\/|\.(?:phar|asmx|svc|jspx|cf[cm]|fcgi|rb)\/|(?:^|[^:])\/[^/.]+\.p[ly]\//;
+// What no page asset's address holds once it's decoded: a ? or #, which a second decode turns into a query or a
+// fragment (/login%3f.png), a null byte or a line break, which can end the path early (/login%00.png), a \, and a %
+// that's left over, which servers read in different ways (/login%u003f.png).
+const NOT_IN_ASSET = /[\x00-\x1f\x7f\\?#%]/;
+const CGI_FOLDER = "/cgi-bin/";
+// WordPress's folder for pictures and documents, and a name in it that a server may run, with or without more path
+// after it. An attacker uploads one to run it. A picture that WordPress stores as index.php_.png isn't one.
+const UPLOADS_FOLDER = "/wp-content/uploads/";
+const RUNNABLE = /\.(?:ph(?:p[0-9s]?|t|tml?|ar)|aspx?|ashx|asmx|jspx?|cf[cm]|f?cgi)(?:[/\x00]|$)/;
+const uploadedScript = (path) => path.includes(UPLOADS_FOLDER)
+  && RUNNABLE.test(path.slice(path.indexOf(UPLOADS_FOLDER)));
+// What follows /cgi-bin/ in the address of a page asset that no script there answers: a file in the folder itself, or
+// in a folder that sites name for their assets, as in images/nav/logo.gif. A server runs the script that a path names,
+// whatever comes after it, so luci/x.css is a request for luci.
+const CGI_ASSET = regex(raw`^(?:(?:images?|img|icons?|pics|graphics|media|css|styles?|js|static|assets|fonts?)/`
+  + raw`(?:[^/.\x00-\x1f\x7f\\?#%]+/)*)?[^/\x00-\x1f\x7f\\?#%]+$`);
+// A . or .. segment, plain or encoded, as in /cgi-bin/x/.%2e/%%32%65%%32%65/bin/sh. Browsers resolve these before they
+// send a path, so only a tool sends one. hasDotSegments knows every spelling but the overlong one, %c0%ae.
+const DOT_SEGMENT = regex(raw`(?:[/\\]|%(?:25)*(?:2f|5c)|%c0%af)(?:\.|%(?:25)*2e|%%32%65|%c0%ae){1,2}`
+  + raw`(?:[/\\;]|%(?:25)*(?:2f|5c)|%c0%af|$)`);
+
+// A page asset (a stylesheet, script, image, or font) under a folder entry such as /wp-content/ is a reader of a site
+// on that platform loading the page, so folder entries don't count for it. Hidden folders such as /.git/ and file
+// entries such as /.env still do, and so does a path with a server script before the asset, as in
+// /uploads/x.php/style.css. A .pl folder is a script only in /cgi-bin/: elsewhere it's more likely a page cache's
+// folder for a site, as in /wp-content/cache/example.pl/style.css.
+//
+// The rule pack lists the scripts under /cgi-bin/ that attackers go after. They count whatever follows the name, and so
+// does a path with a dot segment, even one that leaves no /cgi-bin/ once it's resolved. Anything else there is
+// cgi_path, which needs a second oddity to challenge: scanners guess names in that folder, but older sites and ad
+// trackers serve real scripts from it, and a script's own stylesheets carry its name. The engine counts the names one
+// sender asks for that the app doesn't have. Page assets that no script answers (see CGI_ASSET) never count. A route
+// that covers the folder makes all of it the site's.
 function checkPath(req, rp, out, routePrefix) {
-  const paths = [req.path.toLowerCase(), req.canonical_path, req.canonical_path + "/"];
+  const sent = req.path.toLowerCase(), canonical = req.canonical_path;
+  const paths = [sent, canonical, canonical + "/"];
   const declared = routePrefix ? routePrefix + "/" : "";
-  if (rp.scanner_paths.some((p) => !(declared && declared.includes(p)) && paths.some((path) => path.includes(p)))) {
+  const script = SERVER_SCRIPT.test(canonical) || (canonical.includes(CGI_FOLDER) && canonical.includes(".pl/"));
+  const asset = PAGE_ASSET.test(canonical) && !script;
+  const folder = (p) => p.endsWith("/") && !p.startsWith("/.") && !p.includes(CGI_FOLDER);
+  // The path decoded, with its dot segments and ;parameters still in place: /%63gi-bin/.%2e/x as /cgi-bin/../x.
+  const opened = decodedPath(req.path).replaceAll("\\", "/").toLowerCase().replace(/\/{2,}/g, "/");
+  const inCgi = [...paths, opened].some((path) => path.includes(CGI_FOLDER));
+  const climbs = inCgi && (hasDotSegments(req.path) || DOT_SEGMENT.search(sent));
+  if (inCgi) paths.push(opened);
+  const served = asset && !climbs
+    && [canonical, opened].every((path) => CGI_ASSET.search(partition(path, CGI_FOLDER)[2]));
+  const cgi = inCgi && !served && !declared.includes(CGI_FOLDER);
+  if (rp.scanner_paths.some((p) => !(declared && declared.includes(p)) && !(asset && folder(p))
+    && !(inCgi && !cgi && p.includes(CGI_FOLDER)) && paths.some((path) => path.includes(p)))) {
     out.add("scanner_path", "path from a vulnerability scanner's word list");
+  } else if ([canonical, opened].some(uploadedScript) && !uploadedScript(declared)) { // a route may name one
+    out.add("scanner_path", "a server script in the folder for uploads, which holds pictures and documents");
+  } else if (cgi && climbs) {
+    out.add("scanner_path", "a path through /cgi-bin/ with a . or .. segment, which browsers resolve before they send "
+      + "it");
+  } else if (cgi) {
+    out.add("cgi_path", "a script in /cgi-bin/, a folder scanners guess names in and few sites still have");
   }
+}
+
+/** The script a path in /cgi-bin/ names: the path up to the first name in the folder. What follows it is the script's
+ * own input, which a tracker may fill with an ID. */
+export function cgiScript(req) {
+  const path = req.canonical_path, at = path.indexOf(CGI_FOLDER);
+  const end = at >= 0 ? path.indexOf("/", at + CGI_FOLDER.length) : -1;
+  return end < 0 ? path : path.slice(0, end);
+}
+
+/** True for a request that looks like it loads a page asset: a GET or HEAD whose path ends in an asset's file name.
+ * Limits with assets_as_one count these at a discount, so a path that servers are known to read as something else is
+ * not one: a server script before the asset (/login.php/x.png), a ;parameter before the file name (/login;/x.png), a
+ * dot segment (/login/..%2fx.png), a character that ends a path (see NOT_IN_ASSET), a file with no name (/login/.png),
+ * or a wiki's page about a file (/wiki/File:Map.png). The query doesn't count either way: /login.php?x=.png is a page,
+ * and /site.css?v=2 an asset.
+ *
+ * An app's own route can still answer such a path with a page: /search/<term> takes /search/x.png as a search. The path
+ * can't tell, so a route like that needs a limit of its own. */
+export function isPageAsset(req) {
+  if ((req.method !== "GET" && req.method !== "HEAD") || req.method_override) return false;
+  const canonical = req.canonical_path;
+  if (!PAGE_ASSET.test(canonical) || SERVER_SCRIPT.test(canonical) || PATH_TO_SCRIPT.test(canonical)) return false;
+  const name = afterLast(canonical, "/");
+  if (name.startsWith(".") || name.includes(":")) return false;
+  const text = decodedPath(req.path);
+  const [path, , params] = partition(text, ";"); // /site.css;jsessionid=1 is the asset, however a server reads it
+  return !(NOT_IN_ASSET.test(text) || params.includes("/") || path.endsWith("/")
+    || path.split("/").some((segment) => segment === "." || segment === ".."));
 }
 
 // Network
@@ -1179,7 +1367,8 @@ function checkNetwork(req, rp, out, machine, crawler) {
   }
 }
 
-/** route_prefix is the matched route's path_prefix in canonical form, and fetches_urls the action's setting. */
+/** route_prefix is the part of the path that the matched route names, in canonical form (see Route.declared), and
+ * fetches_urls the action's setting. */
 export function requestSignals(req, rp, {
   weights = {}, disabled = [], kind = "human", forbidden_fields = [], route_prefix = "", fetches_urls = false } = {}) {
   const out = new SignalSet(weights, disabled), machine = kind === "machine", checks = [];
@@ -1190,7 +1379,7 @@ export function requestSignals(req, rp, {
   const [crawler, verified] = machine ? [null, null] : rp.crawlerClaim(req.ip, req.user_agent);
   if (verified) checks.push(["user agent", () => checkUserAgent(req, rp, out, false)]);
   else if (!machine) {
-    checks.push(["user agent", () => checkUserAgent(req, rp, out)], ["headers", () => checkHeaders(req, out)]);
+    checks.push(["user agent", () => checkUserAgent(req, rp, out)], ["headers", () => checkHeaders(req, rp, out)]);
   }
   if (crawler && verified === false) {
     out.add("crawler_unverified", `says it is ${crawler.name} but comes from outside the networks ${crawler.name}'s `
@@ -1201,6 +1390,7 @@ export function requestSignals(req, rp, {
     ["content", () => checkContent(req, rp, out, fetches_urls)],
     ["values", () => checkValues(req, out)],
     ["header values", () => checkHeaderValues(req, rp, out)],
+    ["tool headers", () => checkToolHeaders(req, rp, out)],
     ["line breaks", () => checkCrlf(req, out)],
     ["tokens", () => checkTokens(req, out)],
     ["framing", () => checkFraming(req, out)],
@@ -1215,5 +1405,6 @@ export function requestSignals(req, rp, {
       out.add("check_error", `the ${name} check failed on this input`);
     }
   }
+  settleScanner(out);
   return out.items;
 }

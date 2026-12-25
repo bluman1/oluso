@@ -51,7 +51,7 @@ import threading
 import time
 from collections import OrderedDict
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-from typing import Mapping, Optional, Tuple
+from typing import List, Mapping, Optional, Tuple
 
 from ..engine import Decision
 from ..request import Request, canonical_path, split_target
@@ -105,6 +105,15 @@ def _mapping(data: Mapping, name: str) -> Optional[dict]:
     value = data.get(name)
     if value is not None and not isinstance(value, dict):
         raise BadCall(f"{name} must be an object")
+    return value
+
+
+def _names(data: Mapping, name: str) -> List[str]:
+    value = data.get(name)
+    if value is None:
+        return []
+    if not isinstance(value, list) or not all(isinstance(v, str) for v in value):
+        raise BadCall(f"{name} must be a list of text")
     return value
 
 
@@ -350,7 +359,8 @@ class Sidecar:
         if own_host is None and host:
             headers.append(("host", host))
         body, complete = _call_body(data, headers, rt.conf["MAX_BODY"])
-        action, target, given = _text(data, "action"), _text(data, "target"), _mapping(data, "keys")
+        action, prefer = _text(data, "action"), _text(data, "prefer_action")
+        target, given, barred = _text(data, "target"), _mapping(data, "keys"), _names(data, "not_actions")
         account, edge = _account(data), _edge_values(data)
         try:
             path, query, fragment = split_target(url)
@@ -359,8 +369,10 @@ class Sidecar:
             req = dataclasses.replace(req, **edge)
             if rt.is_challenge_path(req):
                 return self._verdict(None, "challenge", True, answer=rt.challenge_endpoint(req))
+            if prefer in rt.engine.policy.actions:  # a caller newer than the policy names both
+                action = prefer
             decision = rt.check(req, target=target or rt.target(req), account=account, action=action or None,
-                                keys={**rt.keys(req), **(given or {})})
+                                keys={**rt.keys(req), **(given or {})}, not_actions=tuple(barred or ()))
             if decision is None:
                 return self._verdict(None, "allow", False)
             if decision.blocked:
@@ -391,7 +403,9 @@ class Sidecar:
         reference, status = _text(data, "reference", True), data.get("status")
         if isinstance(status, bool) or not isinstance(status, int) or not 100 <= status <= 599:
             raise BadCall("status must be the HTTP status the app answered with")
-        outcome, keys = _text(data, "outcome"), _mapping(data, "keys")
+        outcome, prefer, keys = _text(data, "outcome"), _text(data, "prefer_outcome"), _mapping(data, "keys")
+        if prefer in self.runtime.engine.policy.outcome_names:
+            outcome = prefer
         found = self.checked.take(reference, self.runtime.clock())
         if found is None:
             return _error(404, "unknown reference")

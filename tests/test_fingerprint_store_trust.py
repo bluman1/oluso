@@ -6,6 +6,7 @@ import sys
 import tempfile
 import time
 import unittest
+from collections import deque
 
 from oluso.fingerprint import fingerprint
 from oluso.store import MemoryStore, RedisStore, SQLiteStore
@@ -206,6 +207,29 @@ class MemoryStoreTests(StoreContract, unittest.TestCase):
             store.hit(f"k{i}", 60, now=0)
         self.assertEqual(store.count("k0", 60, now=1), 0)
         self.assertEqual(store.count("k4", 60, now=1), 1)
+
+    def test_a_count_does_not_read_every_hit_of_a_flood(self):
+        class Times(deque):
+            reads = 0
+
+            def __getitem__(self, i):
+                Times.reads += 1
+                return super().__getitem__(i)
+
+            def __iter__(self):
+                raise AssertionError("read every hit")
+
+        store = self.make()
+        store._hits.set("k", Times(i / 1000 for i in range(100_000)))
+        self.assertEqual([store.count("k", window, now=100) for window in (0, 40, 60, 1000)],
+                         [0, 39_999, 59_999, 100_000])
+        self.assertLess(Times.reads, 100)
+
+    def test_a_clock_that_steps_back_counts_as_in_javascript(self):
+        # Hits out of order can leave the count a little early or late. clients/js/test/stores.test.js expects the same.
+        store = self.make()
+        self.assertEqual([store.hit("k", 60, now) for now in (100, 200, 150, 170)], [1, 1, 2, 3])
+        self.assertEqual([store.count("k", 60, now) for now in (205, 215, 235)], [3, 1, 0])
 
 
 class RedisStoreTests(StoreContract, unittest.TestCase):

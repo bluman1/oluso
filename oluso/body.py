@@ -10,9 +10,9 @@ from __future__ import annotations
 import json
 import re
 from dataclasses import dataclass, field
-from itertools import accumulate
-from typing import List, Optional, Tuple
-from urllib.parse import parse_qsl
+from itertools import accumulate, islice
+from typing import Iterator, List, Optional, Tuple
+from urllib.parse import unquote_plus
 
 MAX_PARSE = 1024 * 1024  # body characters parsed
 MAX_ITEMS = 2000         # names and values collected
@@ -20,14 +20,27 @@ MAX_DEPTH = 32           # JSON nesting followed
 MAX_NESTING = 512        # JSON nesting parsed at all: PHP's json_decode default, and inside every Python's own limit
 MAX_PARTS = 200          # multipart parts read
 
-# A part's headers as browsers write them. Anything else may read differently to the app's parser.
+# A part's headers as browsers and apps write them. Anything else may read differently to the app's parser.
 _PART_HEADER = re.compile(r"([!#$%&'*+.^_`|~0-9A-Za-z-]+):[ \t]*([^\r\n]*)")
-_PLAIN_DISPOSITION = re.compile(r'form-data((?:[ \t]*;[ \t]*[a-z]+="[^"\\\r\n]*")+)[ \t]*', re.I)
-_DISPOSITION_PARAMETER = re.compile(r'[ \t]*;[ \t]*([a-z]+)="([^"\\\r\n]*)"', re.I)
-_PLAIN_TEXT_TYPE = re.compile(r"text/plain(?:[ \t]*;[ \t]*charset=\"?utf-8\"?)?[ \t]*", re.I)
+# A value in quotes, or one with no character that a parser could stop at or read as a quote.
+_PLAIN_DISPOSITION = re.compile(r'form-data((?:[ \t]*;[ \t]*[a-z]+=(?:"[^"\\\r\n]*"|[0-9A-Za-z_.-]+))+)[ \t]*', re.I)
+_DISPOSITION_PARAMETER = re.compile(r'[ \t]*;[ \t]*([a-z]+)=(?:"([^"\\\r\n]*)"|([0-9A-Za-z_.-]+))', re.I)
+_PLAIN_TEXT_TYPE = re.compile(r"text/plain(?:[ \t]*;[ \t]*charset=\"?(?:utf-?8|us-ascii|ascii|iso-8859-1|latin-?1)\"?)?"
+                              r"[ \t]*", re.I)
+_PLAIN_ENCODING = re.compile(r"(?:binary|8bit|7bit)[ \t]*", re.I)  # the value as it is; base64 is not
+_PART_LENGTH = re.compile(r"([0-9]+)[ \t]*")
 _CHARSET_PARAMETER = re.compile(r";\s*charset(\*[^=;\s]*)?\s*=\s*(\"[^\"]*\"?|[^;\s]*)", re.I)
 # Character sets that keep ASCII as ASCII, so a body in one reads as the same parameters and payloads in UTF-8.
 _PLAIN_CHARSETS = frozenset({"utf-8", "utf8", "us-ascii", "ascii", "iso-8859-1", "latin1", "latin-1"})
+# One run of base64, hex, or a token, as an app sends that encrypts its bodies and still labels them JSON. A JSON parser
+# that takes it at all reads one string. Only for a media type that is JSON and nothing else, because an app may read a
+# form from a type that only mentions json, as in text/x; a=json.
+_ONE_STRING = re.compile(r"[0-9A-Za-z+/_.-]+={0,2}")
+_JSON_TYPE = re.compile(r"application/json|[0-9a-z!#$&^_.+-]+/[0-9a-z!#$&^_.+-]+\+json")
+_PAIR = re.compile(r"[^&]+")
+_FORM_VALUE = re.compile(r"=[^&]*")
+_OPEN_BRACE = re.compile(r"\{|%7b", re.I)
+_HOLDS_NAMES = frozenset({dict, list, str})  # the JSON values that can
 
 
 @dataclass
@@ -206,8 +219,16 @@ def walk_json_once(data, out: Parsed, where: List[str]) -> None:
                 out.add(name, text)
 
 
+def _pairs(text: str) -> Iterator[Tuple[str, str]]:
+    """The parameters that urllib's parse_qsl finds, blank ones too, one at a time, so a reader that stops at a cap
+    doesn't pay for the rest."""
+    for pair in _PAIR.finditer(text):
+        name, _, value = pair.group().partition("=")
+        yield unquote_plus(name), unquote_plus(value)
+
+
 def _form(text: str, out: Parsed, where: List[str]) -> None:
-    for name, value in parse_qsl(text, keep_blank_values=True, max_num_fields=None):
+    for name, value in _pairs(text):
         if out.full():
             return
         out.names.append(name)
@@ -264,17 +285,19 @@ def multipart_fields(body: str, content_type: str) -> List[Tuple[str, str, bool]
     return multipart_parts(body, content_type)[0]
 
 
-def multipart_parts(body: str, content_type: str) -> Tuple[List[Tuple[str, str, bool]], bool]:
+def multipart_parts(body: str, content_type: str,
+                    most: Optional[int] = MAX_PARTS) -> Tuple[List[Tuple[str, str, bool]], bool]:
     """multipart_fields, and whether the body was read whole. Pass the Content-Type as sent: a boundary is
-    case-sensitive, and a browser's has capitals.
+    case-sensitive, and a browser's has capitals. most is how many parts to read, None for all of them.
 
     A boundary ends a part only where RFC 2046 puts one: at the start of the body or of a line, followed by spaces
     or tabs and a line break, or by -- for the last. The body counts as not read whole when the boundary isn't named
     plainly, appears anywhere else, sits between line breaks other than CRLF, never closes the body, or has parts or
-    data after the close; when a part has no headers, headers that end in a bare LF, headers other than a browser's,
-    or no name; when a part with content has an empty file name, which Django reads as a field and others as a
-    file; when a _charset_ field (RFC 7578) names a charset that isn't plain; or past MAX_PARTS parts. Parsers that
-    split those differently could read a field Oluso doesn't. A part's text is judged unless it has a file name."""
+    data after the close; when a part has no headers, headers that end in a bare LF, headers other than the ones
+    _plain_part_head knows, or no name; when a part with content has an empty file name, which Django reads as a field
+    and others as a file; when a _charset_ field (RFC 7578) names a charset that isn't plain; or past most parts.
+    Parsers that split those differently could read a field Oluso doesn't. A part's text is judged unless it has a file
+    name."""
     boundary, whole = multipart_boundary(content_type)
     if boundary is None:
         return [], False
@@ -304,7 +327,7 @@ def multipart_parts(body: str, content_type: str) -> Tuple[List[Tuple[str, str, 
     for n, (at, after, closing) in enumerate(found):
         if closing:
             return fields, whole and n + 1 == len(found) and not body[after:].strip()
-        if n == MAX_PARTS:
+        if n == most:
             return fields, False
         start = after + (2 if body.startswith("\r\n", after) else 1 if after < len(body) else 0)
         chunk = body[start:found[n + 1][0] if n + 1 < len(found) else len(body)]
@@ -314,12 +337,12 @@ def multipart_parts(body: str, content_type: str) -> Tuple[List[Tuple[str, str, 
         if not sep:
             head, sep, content = chunk.partition("\n\n")
             whole = False
-        parameters = _plain_part_head(head) if sep else None
+        parameters = _plain_part_head(head, content) if sep else None
         if parameters is None:
             whole = False
             disposition = next((line for line in head.splitlines() if line.lower().startswith("content-disposition")),
                                "")
-            parameters = _disposition_parameters(disposition.partition(":")[2])
+            parameters = _disposition_parameters(disposition.partition(":")[2]) if disposition else {}
         if not sep or "name" not in parameters:
             whole = False
             continue
@@ -365,34 +388,122 @@ _DISPOSITION_TOKEN = re.compile(r'"(?:[^"\\]|\\(?:.|\Z))*(?:"|\Z)|[^";]+|;', re.
 _ESCAPE = re.compile(r"\\(.)", re.S)
 
 
-def _plain_part_head(head: str) -> Optional[dict]:
-    """A part's Content-Disposition parameters when its headers are what a browser writes, so every parser reads
-    the same field from them, or None: CRLF lines of name: value, one Content-Disposition of form-data with a
-    quoted name and maybe a quoted filename, and at most one Content-Type, text/plain in UTF-8 unless the part is a
-    file. Another header, such as Content-Transfer-Encoding: base64, makes some parsers decode the value first."""
-    disposition, content_type = [], []
+def _plain_part_head(head: str, content: str) -> Optional[dict]:
+    """A part's Content-Disposition parameters when every parser reads the same field from its headers, or None. That
+    takes CRLF lines of name: value, one Content-Disposition of form-data with a name and maybe a file name, and at most
+    one Content-Type, plain text in a plain charset unless the part is a file. Apps write two more headers than
+    browsers do. Content-Transfer-Encoding is plain when it leaves the value as it is, where base64 makes some parsers
+    decode it first. Content-Length has to be the value's own, because some parsers read that many bytes, whatever
+    boundary comes first. Any other header isn't plain."""
+    found = {"content-disposition": [], "content-type": [], "content-transfer-encoding": [], "content-length": []}
     for line in head.split("\r\n"):
         match = _PART_HEADER.fullmatch(line)
-        if not match:
+        if not match or match.group(1).lower() not in found:
             return None
-        name = match.group(1).lower()
-        if name == "content-disposition":
-            disposition.append(match.group(2))
-        elif name == "content-type":
-            content_type.append(match.group(2))
-        else:
-            return None
-    if len(disposition) != 1 or len(content_type) > 1 or not _PLAIN_DISPOSITION.fullmatch(disposition[0]):
+        found[match.group(1).lower()].append(match.group(2))
+    disposition, content_type, encoding, length = found.values()
+    if len(disposition) != 1 or not _PLAIN_DISPOSITION.fullmatch(disposition[0]):
         return None
-    parameters = {key.lower(): value for key, value in _DISPOSITION_PARAMETER.findall(disposition[0])}
-    count = len(_DISPOSITION_PARAMETER.findall(disposition[0]))
-    if sorted(parameters) not in (["name"], ["filename", "name"]) or count != len(parameters):
+    if max(len(content_type), len(encoding), len(length)) > 1:
+        return None
+    pairs = [(key.lower(), quoted or bare) for key, quoted, bare in _DISPOSITION_PARAMETER.findall(disposition[0])]
+    parameters = dict(pairs)
+    if sorted(key for key, _ in pairs) not in (["name"], ["filename", "name"]):
         return None
     if parameters["name"] != parameters["name"].strip():
         return None  # Django trims the name, and other parsers don't
-    if "filename" in parameters or not content_type or _PLAIN_TEXT_TYPE.fullmatch(content_type[0]) is not None:
+    if encoding and not _PLAIN_ENCODING.fullmatch(encoding[0]):
+        return None
+    is_file = "filename" in parameters
+    if length:
+        given = _PART_LENGTH.fullmatch(length[0])
+        if not given:
+            return None
+        # A byte that isn't UTF-8 became U+FFFD on the way here, which is three bytes long, so the length the app saw
+        # can't be told. A file's doesn't matter, because its content isn't judged.
+        if not is_file and ("\ufffd" in content or given.group(1) != str(len(content.encode("utf-8", "replace")))):
+            return None
+    if is_file or not content_type or _PLAIN_TEXT_TYPE.fullmatch(content_type[0]) is not None:
         return parameters
     return None
+
+
+def every_name(req) -> str:
+    """Every field name in the query and body, for telling which route a request takes, in one text with a [ between
+    names, since signals.field_names divides a name there anyway. A padded body can hold 100,000 names, and one text of
+    them is quick to go through. Unlike parse, this reads past the caps on items, depth, and parts, so a sender can't
+    hide a field by padding the request. A body with a null in it is read twice: as it was sent, and without its nulls.
+    The second reading finds the names in UTF-16, whose every ASCII letter comes with one, and an app that reads the
+    body as UTF-8 sees the first."""
+    names: List[str] = []
+    try:
+        _form_names(req.query, names)
+        body, sent_type = req.body[:MAX_PARSE], req.header("content-type")
+        _body_names(body, sent_type, req.parsed.data, names)  # the same text that parse read
+        if "\0" in req.body:
+            # UTF-16 or UTF-32 that was read as UTF-8, with the nulls and the spoiled byte order mark taken out.
+            body = req.body.replace("\0", "").lstrip("\ufffd\ufeff")[:MAX_PARSE]
+            _body_names(body, sent_type, load_json(body.strip()), names)
+    except Exception:  # as in parse, a parser bug must not stop the other checks
+        pass
+    return "[".join(names)
+
+
+def _body_names(body: str, sent_type: str, data, names: List[str]) -> None:
+    """The names parse finds in a body, without its caps. data is the body as JSON, or None."""
+    content_type = sent_type.lower()
+    if content_type.startswith("multipart/"):
+        for name, value, _ in multipart_parts(body, sent_type, None)[0]:
+            names.append(name)
+            _nested_names(value, names)
+        return
+    if isinstance(data, (dict, list)) or data is not None and "json" in content_type:
+        _json_names(data, names)
+        if "x-www-form-urlencoded" not in content_type:
+            return
+    if "=" in body:
+        _form_names(body.strip(), names)
+
+
+def _form_names(text: str, names: List[str]) -> None:
+    names.append(unquote_plus(_FORM_VALUE.sub("", text).replace("&", "[")))
+    if _OPEN_BRACE.search(text):
+        for pair in _PAIR.finditer(text):
+            if _OPEN_BRACE.search(pair.group()):
+                _nested_names(unquote_plus(pair.group().partition("=")[2]), names)
+
+
+def _json_names(data, names: List[str], nested: bool = True) -> None:
+    """Every key in a parsed JSON value and, one level down, in the JSON its strings carry."""
+    stack = [[data]]
+    while stack:
+        item = stack.pop()
+        if type(item) is dict:
+            names.extend(item)
+            item = item.values()
+        for child in [child for child in item if type(child) in _HOLDS_NAMES]:
+            if type(child) is not str:
+                stack.append(child)
+            elif nested:
+                _nested_names(child, names)
+
+
+def _nested_names(text: str, names: List[str]) -> None:
+    if "{" in text:  # a name is in an object
+        stripped = text.strip()
+        if stripped[0] in "{[":
+            data = load_json(stripped)
+            if type(data) in (dict, list):
+                _json_names(data, names, nested=False)
+
+
+def out_of_reach(req) -> bool:
+    """Whether the body could hold a field that every_name doesn't find: the adapter didn't pass the body on whole, it's
+    longer than MAX_PARSE, or another parser may read it another way. A form or JSON body that is only big or deep has
+    every name in every_name, so it isn't."""
+    parsed = req.parsed
+    return (not req.body_complete or len(req.body) > MAX_PARSE or bool(parsed.unclear) or "\0" in req.body
+            or parsed.deep and parsed.data is None)
 
 
 def parse(req) -> Parsed:
@@ -401,7 +512,7 @@ def parse(req) -> Parsed:
         _form(req.query, out, out.query_names)
         # A value that repeats is joined with commas by some servers (Express, ASP.NET), so judge the join too.
         repeated = {}
-        for name, value in parse_qsl(req.query, keep_blank_values=True, max_num_fields=None)[:MAX_ITEMS]:
+        for name, value in islice(_pairs(req.query), MAX_ITEMS):
             repeated.setdefault(name, []).append(value)
         for name, values in repeated.items():
             if len(values) > 1:
@@ -439,6 +550,11 @@ def parse(req) -> Parsed:
             out.complete = False
             data = data.value
         elif data is NOT_JSON:
+            if _JSON_TYPE.fullmatch(content_type.partition(";")[0].strip()) and _ONE_STRING.fullmatch(stripped):
+                out.add(None, stripped)
+                if "=" in stripped:  # the name of an empty field, to an app that reads any body as a form
+                    _form(stripped, out, out.body_names)
+                return out
             if "json" in content_type:
                 out.complete = False
                 out.unclear = out.unclear or ("a body labeled JSON that doesn't parse, which another JSON parser "

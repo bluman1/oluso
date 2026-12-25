@@ -1,6 +1,6 @@
 {
-  "name": "oluso-browser",
-  "version": "0.1.0",
+  "name": "oluso-shield-browser",
+  "version": "0.0.1",
   "description": "A fetch that answers Oluso's proof-of-work challenges",
   "license": "Apache-2.0",
   "author": "Michael Ogundare",

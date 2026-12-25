@@ -34,6 +34,7 @@ from .fingerprint import client_id
 from .policy import PolicyError
 from .providers import Expected, Provider, Result, load_providers, valid_token
 from .request import Request, network_key
+from .signals import is_page_asset
 
 log = logging.getLogger("oluso")
 
@@ -46,6 +47,7 @@ MAX_EXTRA_BITS = 8  # one client solving again and again raises its own puzzles 
 SOLVES_PER_EXTRA_BIT = 5  # an hour, in one client's run of passes
 NETWORK_MAX_EXTRA_BITS = 5  # solving from one address raises every puzzle there by at most this much; see difficulty()
 NETWORK_SOLVES_PER_EXTRA_BIT = 50  # an hour, from one address
+ASSETS_PER_USE = 5  # page assets that use a pass once, so a page with 40 images uses 9 of its 30 and not 41
 MAX_WRONG_ANSWERS = 5  # per token; past this the token is spent and the client asks for a new one
 _ANSWER = re.compile(r"[0-9]{1,20}")
 _HEX = re.compile(r"[0-9a-f]+")
@@ -316,9 +318,13 @@ class Challenges:
             return False
         return True
 
-    def redeem(self, req: Request, site: str, config) -> bool:
-        """True when the request carries a current pass for this client with uses left. Uses one."""
+    def redeem(self, req: Request, site: str, config, asset: Optional[bool] = None) -> bool:
+        """True when the request carries a current pass for this client with uses left. Uses one, or for a page asset,
+        a part of one: every ASSETS_PER_USE of them, or part of that many, are one use. asset says whether the request
+        counts as a page asset; the engine says no for one on an action with a rate limit that counts page assets in full,
+        since an app's own route can answer /search/x.png with a page. Left out, the path decides."""
         now = self.clock()
+        asset = is_page_asset(req) if asset is None else asset
         for _, value in req.cookies(PASS_COOKIE)[-3:]:
             parts = value.split(".")
             if len(parts) != 6 or parts[0] != VERSION or not parts[2].isdigit():
@@ -328,7 +334,13 @@ class Challenges:
             issued = int(parts[2])
             if not issued - 5 <= now <= issued + config.pass_ttl:
                 continue
-            if self.store.hit(f"{site}|pass|{parts[3]}", config.pass_ttl + 5, now) <= config.max_uses:
+            key, window = f"{site}|pass|{parts[3]}", config.pass_ttl + 5
+            if asset:  # each adds to its own counter before it reads the other, so of two at once one sees both
+                assets = self.store.hit(key + "|assets", window, now)
+                others = self.store.count(key, window, now)
+            else:
+                others, assets = self.store.hit(key, window, now), self.store.count(key + "|assets", window, now)
+            if others + -(-assets // ASSETS_PER_USE) <= config.max_uses:
                 return True
         return False
 

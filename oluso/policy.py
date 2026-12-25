@@ -13,6 +13,7 @@ from dataclasses import dataclass, field, replace
 from functools import cached_property, lru_cache
 from typing import Dict, List, Mapping, Optional, Pattern, Tuple, Union
 
+from .body import out_of_reach
 from .request import Request, canonical_path, has_dot_segments
 
 VERDICTS = ("allow", "challenge", "hold", "block")
@@ -32,17 +33,19 @@ _RESERVED_OUTCOMES = frozenset(OUTCOMES) | frozenset(REPORTED) | {"other"}
 MAX_KEY_VALUE = 1024
 _TOP = {"version", "mode", "routes", "actions", "global_limits", "failure_statuses", "not_found_statuses",
         "decoy_flag_ttl", "description", "trusted_networks", "probe_flag_ttl", "session_keys", "probe_limit",
-        "probe_window", "hosts", "address_flag_verdict", "challenge", "outcomes", "keys",
-        "caught_elsewhere", "known_paths", "network_prefixes"}
-_ROUTE = {"name", "hosts", "path_prefix", "methods", "action", "kind", "allow_asns", "allow_networks", "decoy",
-          "mode", "description"}
+        "url_probe_limit", "probe_window", "hosts", "address_flag_verdict", "challenge", "outcomes", "keys",
+        "caught_elsewhere", "known_paths", "network_prefixes", "repeat_flags"}
+_ROUTE = {"name", "hosts", "path_prefix", "path_ends", "fields", "cookies", "unread", "methods", "action", "kind",
+          "allow_asns", "allow_networks", "decoy", "mode", "description"}
 _ACTION = {"challenge_at", "block_at", "limits", "min_trust", "below_trust", "weights", "disabled",
            "forbidden_fields", "failure_statuses", "fetches_urls", "key_values", "description"}
 _LIMIT = {"name", "by", "outcome", "max", "window", "verdict", "flag_ttl", "min_failure_ratio", "surge_factor",
           "baseline_windows", "passable", "distinct", "confirmed_by", "min_unconfirmed_ratio", "min_distinct",
-          "spare", "description"}
+          "spare", "assets_as_one", "people_only", "description"}
 _SPARE = {"within", "outcome", "min_trust"}
 _CAUGHT_ELSEWHERE = {"verdict", "ttl"}
+_REPEAT_FLAGS = {"factor", "window", "max_ttl", "description"}
+REPEAT_MAX = 7 * 86400
 # How long the store keeps a catch that sites share. Every site writes with this one window, so a site with a short ttl
 # never prunes a mark that another still wants; each applies its own ttl when it reads.
 CAUGHT_RETENTION = 7 * 86400
@@ -133,6 +136,8 @@ class Limit:
     min_unconfirmed_ratio: float = 0.0
     min_distinct: int = 0  # max counts requests, and they must also come with this many distinct values
     spare: Optional[Spare] = None
+    assets_as_one: int = 0  # this many page assets (see signals.is_page_asset) count as one request; 0: each counts
+    people_only: bool = False  # leave machine routes out, as every global limit does
 
     @property
     def subject(self) -> str:
@@ -172,6 +177,28 @@ def _param_pattern(prefix: str, literal: bool = False) -> Pattern:
     return re.compile("".join(re.escape(p) + (segment if i < len(parts) - 1 else "") for i, p in enumerate(parts)))
 
 
+# A folder that only names a version, so an ending can leave it out: api/token also finds /api/v1/token.
+_VERSION_FOLDER = re.compile(r"/v[0-9]{1,3}(?:\.[0-9]{1,3})?(?=/)")
+# A last segment with one extension, so login also finds /login.php. Any extension will do, because some frameworks
+# take whatever follows the dot as a format: with a list, /login.xyz would reach the form and miss the route.
+_EXTENSION = re.compile(r"(/[^/.]+)\.[^/.]+\Z")
+# A script's file name, which can have more path after it.
+_SCRIPT = re.compile(r"\.(?:php[0-9]?|phtml|aspx?|ashx|jspx?|jsf|cfm|cgi|pl|py|do|action|html?|json)(?=/|\Z)")
+
+
+def _pages(path: str) -> List[str]:
+    """The ways to write a path that an ending in path_ends is compared with: as it is, without version folders, and
+    each without the file extension. A server runs a script whatever follows its name, so /login.php/x is /login.php
+    too."""
+    out: List[str] = []
+    for whole in dict.fromkeys((path, _VERSION_FOLDER.sub("", path))):
+        out += [whole, _EXTENSION.sub(r"\1", whole)]
+        script = _SCRIPT.search(whole)
+        if script:
+            out += [whole[:script.end()], whole[:script.start()]]
+    return out
+
+
 def host_matches(pattern: str, host: str) -> bool:
     """A host name, or *.example.com for every name under example.com (and not example.com itself)."""
     if pattern.startswith("*."):
@@ -185,6 +212,11 @@ class Route:
     action: str = "default"
     hosts: Tuple[str, ...] = ()
     path_prefix: str = ""
+    # In canonical form. One that starts with / is the whole path, and one that ends in /* takes what follows it too.
+    path_ends: Tuple[str, ...] = ()
+    fields: Tuple[str, ...] = ()  # with path_ends: the request has to carry one of these, squashed as in signals
+    cookies: Tuple[str, ...] = ()  # the request has to send one of these, lowercase; one that ends in * is a start
+    unread: bool = False  # with path_ends: only a request whose body could hold a field that Oluso can't see
     methods: Tuple[str, ...] = ()
     kind: str = "human"
     allow_asns: Tuple[int, ...] = ()
@@ -200,17 +232,74 @@ class Route:
     def has_params(self) -> bool:
         return bool(_PARAM.search(self.path_prefix))
 
-    def matches(self, req: Request, path: Optional[str] = None) -> bool:
-        """path is the reading of the request's path to match: canonical_path unless another is given."""
+    def matches(self, req: Request, path: Optional[str] = None, method: Optional[str] = None) -> bool:
+        """path is the reading of the request's path to match: canonical_path unless another is given. method, when
+        given, is the one method to match, for reading a request as the method its override names."""
         path = req.canonical_path if path is None else path
         if self.hosts and not any(host_matches(h, req.host) for h in self.hosts):
             return False
-        # Some frameworks run a GET as the POST that X-HTTP-Method-Override names, so either method matches.
-        if self.methods and req.method not in self.methods and req.method_override not in self.methods:
+        # Some frameworks run a GET as the POST that X-HTTP-Method-Override names, so either method matches. An override
+        # to GET or HEAD doesn't make a POST a reader here, since a server that ignores the header runs the POST;
+        # Policy.route_for reads it as the override separately.
+        override = "" if req.method_override in ("GET", "HEAD") else req.method_override
+        if method is not None:
+            if self.methods and method not in self.methods:
+                return False
+        elif self.methods and req.method not in self.methods and override not in self.methods:
+            return False
+        if self.path_ends and not self.ending(path):
             return False
         if self.has_params:
-            return _param_pattern(_prefix(self.path_prefix)).match(path) is not None
-        return path.startswith(_prefix(self.path_prefix))
+            if _param_pattern(_prefix(self.path_prefix)).match(path) is None:
+                return False
+        elif not path.startswith(_prefix(self.path_prefix)):
+            return False
+        if self.cookies and not self._sends_a_cookie(req):
+            return False
+        return (not self.fields or self._carries_a_field(req)) and (not self.unread or out_of_reach(req))
+
+    def _sends_a_cookie(self, req: Request) -> bool:
+        """The name alone, since Oluso can't tell a real session from a made-up one. An empty value is no session."""
+        sent = [name.lower() for name, value in req.cookies() if value]
+        return any(name.startswith(want[:-1]) if want.endswith("*") else name == want
+                   for want in self.cookies for name in sent)
+
+    def _carries_a_field(self, req: Request) -> bool:
+        """However much padding is around the field. A body Oluso wasn't given, or can't read, carries none, because
+        some clients can't pass one on; a route with unread takes those."""
+        from .signals import _FIELD_SPLIT, _squash  # signals reads rule packs, which read this module
+        # As signals.field_names divides them, but all at once, because a padded body can hold 100,000 names.
+        return not set(_FIELD_SPLIT.split(_squash(req.every_name))).isdisjoint(self.fields)
+
+    def goes_before(self, named: "Route") -> bool:
+        """Whether this route, which has path_ends, comes before one that has none. It does when its own path_prefix
+        names as much of the path or more, so a sign-in under /api/ can be told from the rest of a route for /api/.
+        A decoy always comes first."""
+        return (not named.decoy and bool(self.canonical_prefix)
+                and self.canonical_prefix.startswith(named.canonical_prefix))
+
+    def ending(self, path: str) -> str:
+        """The first of path_ends that the path ends with, on whole segments, or an empty string. Without the /* of one
+        that has it, since what comes after the ending isn't a path the policy names."""
+        pages = _pages(path)
+        for end in self.path_ends:
+            if end.endswith("/*"):
+                end = end[:-2]
+                found = any((page + "/").startswith(end + "/") if end.startswith("/") else f"/{end}/" in page + "/"
+                            for page in pages)
+            else:
+                found = any(page == end if end.startswith("/") else page.endswith("/" + end) for page in pages)
+            if found:
+                return end
+        return ""
+
+    def declared(self, req: Request) -> str:
+        """The part of the request's path that the policy names, in canonical form: the path_prefix, and the ending
+        that matched. A scanner list's entry inside it is the site's own path."""
+        if not self.path_ends:
+            return self.canonical_prefix
+        ending = self.ending(req.canonical_path) or self.ending(req.segment_path)
+        return f"{self.canonical_prefix}/{ending.lstrip('/')}"
 
     def matches_literally(self, req: Request) -> bool:
         """True when the raw path, give or take a trailing slash, starts with the prefix as the policy wrote it.
@@ -286,6 +375,16 @@ class CaughtElsewhere:
 
 
 @dataclass(frozen=True)
+class RepeatFlags:
+    """How much longer an address's flag lasts when it comes back within window of the last one, or when the abuse goes
+    on for longer than the flag: factor times longer, up to max_ttl. factor 1 turns it off. docs/how-it-works.md says
+    which flags grow how far."""
+    factor: int = 4
+    window: int = 86400
+    max_ttl: int = 86400
+
+
+@dataclass(frozen=True)
 class KnownPaths:
     """The paths some hosts have. A path is matched whole, with {name} for one segment, and one ending in /* also
     covers everything under it."""
@@ -321,6 +420,7 @@ class Policy:
     session_keys: Tuple[str, ...] = ()
     probe_limit: int = 3
     probe_window: int = 3600
+    url_probe_limit: int = 10
     known_hosts: frozenset = frozenset()
     address_flag_verdict: str = "block"
     challenge: ChallengeConfig = ChallengeConfig()
@@ -329,6 +429,7 @@ class Policy:
     caught_elsewhere: Optional[CaughtElsewhere] = None
     known_paths: Tuple[KnownPaths, ...] = ()
     network_prefixes: Tuple[int, int] = (24, 48)  # IPv4 and IPv6
+    repeat_flags: RepeatFlags = RepeatFlags()
 
     @cached_property
     def success_windows(self) -> Dict[str, int]:
@@ -448,17 +549,57 @@ class Policy:
             return False
         return any(addr.version == n.version and addr in n for n in self.trusted_networks)
 
+    def readings(self, req: Request, besides: Tuple[str, ...] = ()) -> Tuple[Route, ...]:
+        """The routes a request reaches: one, or two for a POST whose X-HTTP-Method-Override names GET or HEAD when the
+        read reaches another route. A server that ignores the header runs the POST, and one that honors it runs the
+        read, so the engine judges the request under both and the stricter decision stands. besides are actions the
+        app knows the sender mustn't get, as an editor's for someone who isn't one: the routes that give them are left
+        out, so the request gets the next route that fits."""
+        policy = self._without(besides) if besides else self
+        best = policy._pick(req)
+        if req.method_override in ("GET", "HEAD") and req.method not in ("GET", "HEAD"):
+            read = policy._pick(req, req.method_override)
+            if read is not best:
+                return best, read
+        return (best,)
+
+    def _without(self, actions: Tuple[str, ...]) -> "Policy":
+        key = tuple(sorted(set(actions)))
+        kept = self.__dict__.setdefault("_without_actions", {})  # an app sends the same few lists
+        if key not in kept:
+            if len(kept) >= 16:
+                kept.clear()
+            kept[key] = replace(self, routes=tuple(route for route in self.routes if route.action not in key))
+        return kept[key]
+
     def route_for(self, req: Request) -> Route:
         """The first route the request matches. A path with an encoded / or \\ inside a segment reads two ways:
         decoded, as most frameworks route it, and split first, as raw-path routers do (see segment_path). When the
-        two readings reach different routes, the request gets the stricter, so the sender can't pick the laxer one."""
-        picks = [self._route_on(req, path) for path in dict.fromkeys((req.canonical_path, req.segment_path))]
+        two readings reach different routes, the request gets the stricter, so the sender can't pick the laxer one.
+        A route with path_ends goes by what a path looks like, so one that names the path in either reading comes
+        before it. With a dot segment it has to be the stricter one or a decoy, since /checkout%2f..%2flogin would
+        pass for a checkout while an app that decodes first serves /login.
+
+        A POST whose X-HTTP-Method-Override names GET or HEAD gets the POST's route here, and readings has the read's
+        as well."""
+        return self._pick(req)
+
+    def _pick(self, req: Request, method: Optional[str] = None) -> Route:
+        picks = [self._route_on(req, path, method) for path in dict.fromkeys((req.canonical_path, req.segment_path))]
+        named = [route for route in picks if route is not DEFAULT_ROUTE and not route.path_ends]
+        if named and (any(route.decoy for route in named) or not has_dot_segments(req.path)):
+            picks = [route for route in picks if not route.path_ends or all(map(route.goes_before, named))]
         # Of equals, a route a reading matched beats the default one, and then the first reading wins.
         return max(picks, key=lambda route: (self._strictness(route), route is not DEFAULT_ROUTE))
 
-    def _route_on(self, req: Request, path: str) -> Route:
-        for route in self.routes:
-            if route.matches(req, path):
+    def _route_on(self, req: Request, path: str, method: Optional[str] = None) -> Route:
+        named = self._first([route for route in self.routes if not route.path_ends], req, path, method)
+        guesses = [route for route in self.routes if route.path_ends and (named is None or route.goes_before(named))]
+        return self._first(guesses, req, path, method) or named or DEFAULT_ROUTE
+
+    def _first(self, routes: List[Route], req: Request, path: str, method: Optional[str] = None) -> Optional[Route]:
+        for route in routes:
+            if route.matches(req, path, method):
                 return route
         # A host no route covers still gets a route its path matches, because one app often answers many names
         # and the sender picks the Host header: changing it mustn't dodge a sign-in limit or a machine route's
@@ -466,12 +607,12 @@ class Policy:
         # mode stays on the hosts it names. A decoy stays on its hosts when the policy names this host too, since
         # a path one host doesn't serve can be real on another.
         known = self.knows_host(req.host)
-        matches = [route for route in self.routes if route.hosts and not (route.decoy and known)
-                   and replace(route, hosts=()).matches(req, path)]
+        matches = [route for route in routes if route.hosts and not (route.decoy and known)
+                   and replace(route, hosts=()).matches(req, path, method)]
         if matches:
             best = max(matches, key=self._strictness)  # max keeps the first listed of equals
             return replace(best, mode=None) if best.mode == "shadow" else best
-        return DEFAULT_ROUTE
+        return None
 
     def _strictness(self, route: Route) -> tuple:
         config = self.action(route.action)
@@ -580,10 +721,21 @@ def _limit(data: Mapping, where: str, keys: Mapping[str, KeySpec] = None,
     spare = _spare(data["spare"], f"{where} {name}", outcomes) if "spare" in data else None
     if spare and data["by"] != "all":
         raise PolicyError(f"{where} {name}: spare is for a limit that stops every client, so by must be all")
+    assets = data.get("assets_as_one", 0)
+    if "assets_as_one" in data:
+        if not _whole(assets, 2):
+            raise PolicyError(f"{where} {name}: assets_as_one must be a whole number, 2 or more")
+        if outcome != "any" or distinct or data["by"] in COMPOUND or confirmed or surge:
+            raise PolicyError(f"{where} {name}: assets_as_one is for a limit that counts requests, so it can't go with "
+                              "outcome, distinct, confirmed_by, or surge_factor")
+    people = data.get("people_only", False)
+    if not isinstance(people, bool):
+        raise PolicyError(f"{where} {name}: people_only must be true or false")
     return Limit(name=name, by=data["by"], max=data["max"], window=data["window"], outcome=outcome,
                  verdict=verdict, flag_ttl=flag_ttl, min_failure_ratio=float(ratio), surge_factor=float(surge),
                  baseline_windows=windows, passable=passable, distinct_of=distinct, confirmed_by=confirmed,
-                 min_unconfirmed_ratio=float(unconfirmed), min_distinct=least, spare=spare)
+                 min_unconfirmed_ratio=float(unconfirmed), min_distinct=least, spare=spare, assets_as_one=assets,
+                 people_only=people)
 
 
 def _whole(value, low: int, high: int = 2 ** 31) -> bool:
@@ -617,6 +769,18 @@ def _caught_elsewhere(data) -> CaughtElsewhere:
     if "ttl" in data and not _whole(data["ttl"], 1, CAUGHT_RETENTION):
         raise PolicyError(f"caught_elsewhere.ttl must be a whole number of seconds from 1 to {CAUGHT_RETENTION}")
     return CaughtElsewhere(**data)
+
+
+def _repeat_flags(data) -> RepeatFlags:
+    if not isinstance(data, Mapping):
+        raise PolicyError("repeat_flags must be an object, {} for the defaults")
+    _check_keys(data, _REPEAT_FLAGS, "repeat_flags")
+    if "factor" in data and not _whole(data["factor"], 1, 16):
+        raise PolicyError("repeat_flags.factor must be a whole number from 1 to 16 (1 turns it off)")
+    for name in ("window", "max_ttl"):
+        if name in data and not _whole(data[name], 1, REPEAT_MAX):
+            raise PolicyError(f"repeat_flags.{name} must be a whole number of seconds from 1 to {REPEAT_MAX}")
+    return RepeatFlags(**{k: v for k, v in data.items() if k != "description"})
 
 
 def _network_prefixes(data) -> Tuple[int, int]:
@@ -669,6 +833,48 @@ def _known_paths(value, known_hosts: frozenset) -> Tuple[KnownPaths, ...]:
     return tuple(out)
 
 
+def _path_ends(value, where: str) -> Tuple[str, ...]:
+    if not isinstance(value, list) or not value:
+        raise PolicyError(f"{where}: path_ends must be a list of path endings, such as login or oauth/token")
+    out = []
+    for item in value:
+        end = item[:-2] if isinstance(item, str) and item.endswith("/*") else item
+        whole = canonical_path(end) if isinstance(end, str) else "/"
+        if whole == "/" or any(ch in end for ch in "*{}?#"):
+            raise PolicyError(f"{where}: path_ends holds {item!r}; an ending is one or more path segments, such as "
+                              "login or oauth/token. /login is that whole path, and login/* takes what follows it too")
+        out.append((whole if end.startswith("/") else whole[1:]) + item[len(end):])
+    return tuple(out)
+
+
+def _fields(data: Mapping, where: str) -> Tuple[str, ...]:
+    from .signals import _squash  # signals reads rule packs, which read this module
+    value = data["fields"]
+    if not isinstance(value, list) or not value or not all(isinstance(n, str) and _squash(n) for n in value):
+        raise PolicyError(f"{where}: fields must be a list of field names, such as password")
+    if "path_ends" not in data:
+        raise PolicyError(f"{where}: fields goes with path_ends; a route that names its path takes every request "
+                          "there, or a sender could leave the route by renaming a field")
+    return tuple(_squash(name) for name in value)
+
+
+def _cookies(value, where: str) -> Tuple[str, ...]:
+    if not isinstance(value, list) or not value or not all(isinstance(n, str) and n for n in value):
+        raise PolicyError(f"{where}: cookies must be a list of cookie names, such as sessionid")
+    if any("*" in name[:-1] or name == "*" for name in value):
+        raise PolicyError(f"{where}: cookies can use * only at the end of a name, as in wordpress_logged_in_*")
+    return tuple(name.lower() for name in value)
+
+
+def _unread(data: Mapping, where: str) -> bool:
+    if not isinstance(data["unread"], bool):
+        raise PolicyError(f"{where}: unread must be true or false")
+    if data["unread"] and "path_ends" not in data:
+        raise PolicyError(f"{where}: unread goes with path_ends; a route that names its path takes every request "
+                          "there, or a sender could leave the route by padding a body")
+    return data["unread"]
+
+
 def _route(data: Mapping, index: int) -> Route:
     where = f"routes[{index}]"
     if not isinstance(data, Mapping):
@@ -693,6 +899,10 @@ def _route(data: Mapping, index: int) -> Route:
     return Route(
         name=data["name"], action=data.get("action", "default"),
         hosts=_hosts(data, where), path_prefix=data.get("path_prefix", ""),
+        path_ends=_path_ends(data["path_ends"], where) if "path_ends" in data else (),
+        fields=_fields(data, where) if "fields" in data else (),
+        cookies=_cookies(data["cookies"], where) if "cookies" in data else (),
+        unread=_unread(data, where) if "unread" in data else False,
         methods=tuple(m.upper() for m in data.get("methods", [])), kind=kind, allow_asns=asns,
         allow_networks=networks, decoy=bool(data.get("decoy", False)), mode=mode,
     )
@@ -937,6 +1147,9 @@ def load_policy(source: Union[str, Mapping]) -> Policy:
     probe_limit = data.get("probe_limit", 3)
     if not isinstance(probe_limit, int) or probe_limit < 0:
         raise PolicyError("probe_limit must be a whole number (0 turns it off)")
+    url_probe_limit = data.get("url_probe_limit", 10)
+    if not isinstance(url_probe_limit, int) or url_probe_limit < 0:
+        raise PolicyError("url_probe_limit must be a whole number (0 turns it off)")
     probe_window = data.get("probe_window", 3600)
     if not isinstance(probe_window, int) or probe_window < 1:
         raise PolicyError("probe_window must be a whole number of seconds above 0")
@@ -948,6 +1161,8 @@ def load_policy(source: Union[str, Mapping]) -> Policy:
     session_keys = data.get("session_keys", [])
     if not isinstance(session_keys, list) or not all(isinstance(k, str) and k for k in session_keys):
         raise PolicyError("session_keys must be a list of cookie or header names")
+    if any("*" in k[:-1] or k == "*" for k in session_keys):
+        raise PolicyError("session_keys can use * only at the end of a cookie's name, as in wordpress_logged_in_*")
     every_limit = list(global_limits) + [limit for config in actions.values() for limit in config.limits]
     for limit in every_limit:
         if "session" in (limit.subject, limit.member) and not session_keys:
@@ -961,11 +1176,12 @@ def load_policy(source: Union[str, Mapping]) -> Policy:
         not_found_statuses=frozenset(data.get("not_found_statuses", [404, 405])),
         decoy_flag_ttl=int(data.get("decoy_flag_ttl", 86400)), trusted_networks=trusted,
         probe_flag_ttl=probe_flag_ttl, session_keys=tuple(k.lower() for k in session_keys),
-        probe_limit=probe_limit, probe_window=probe_window,
+        probe_limit=probe_limit, probe_window=probe_window, url_probe_limit=url_probe_limit,
         known_hosts=known_hosts,
         address_flag_verdict=address_verdict, challenge=_challenge(data.get("challenge")),
         outcomes=outcomes, keys=keys,
         caught_elsewhere=_caught_elsewhere(data["caught_elsewhere"]) if "caught_elsewhere" in data else None,
         known_paths=_known_paths(data.get("known_paths", []), known_hosts),
         network_prefixes=_network_prefixes(data.get("network_prefixes", {})),
+        repeat_flags=_repeat_flags(data.get("repeat_flags", {})),
     )

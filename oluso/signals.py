@@ -20,7 +20,7 @@ from typing import Dict, Iterable, Iterator, List, Mapping, Optional, Set, Tuple
 from urllib.parse import unquote, unquote_plus
 
 from .body import TOO_DEEP, too_deep
-from .request import Request
+from .request import Request, decoded_path, has_dot_segments
 from .rulepack import Rulepack
 
 log = logging.getLogger("oluso")
@@ -28,6 +28,8 @@ log = logging.getLogger("oluso")
 DEFAULT_WEIGHTS = {
     "ua_missing": 40,
     "ua_attack_tool": 80,
+    "ua_scanner": 40,
+    "attack_tool_header": 80,
     "ua_forged": 60,
     "ua_automation": 50,
     "ua_tool": 25,
@@ -41,7 +43,9 @@ DEFAULT_WEIGHTS = {
     "client_hints_mismatch": 40,
     "client_hints_missing": 30,
     "scanner_path": 70,
+    "cgi_path": 35,
     "injection_probe": 50,
+    "script_injection": 70,
     "sql_injection": 100,
     "sql_probe": 30,
     "command_injection": 80,
@@ -67,6 +71,7 @@ DEFAULT_WEIGHTS = {
     "source_not_allowed": 100,
     "flagged_actor": 60,
     "path_variant": 30,
+    "session_padding": 100,
     "jwt_tampered": 100,
     "forbidden_field": 100,
     "desync_probe": 100,
@@ -78,7 +83,8 @@ DEFAULT_WEIGHTS = {
 
 # Signals that mark an injection attempt. When the app answers one with a server error, the probe found something
 # and the sender is flagged.
-PROBE_SIGNALS = frozenset({"sql_injection", "sql_probe", "injection_probe", "command_injection", "crlf_injection"})
+PROBE_SIGNALS = frozenset({"sql_injection", "sql_probe", "injection_probe", "script_injection", "command_injection",
+                           "crlf_injection"})
 
 # Signals about what a request carries, not how its client looks. A sender stopped for one of these several times
 # in a row is trying variants until one gets through, so the engine flags it (probe_limit in the policy).
@@ -91,7 +97,7 @@ ATTACK_SIGNALS = PROBE_SIGNALS | frozenset({
 # for them alone isn't shared through caught_elsewhere. A script's user agent on one site says nothing about the
 # browser that the same address uses on another.
 CLIENT_SIGNALS = frozenset({
-    "ua_missing", "ua_forged", "ua_automation", "ua_tool", "ua_stale_browser", "ua_impossible_version",
+    "ua_missing", "ua_scanner", "ua_forged", "ua_automation", "ua_tool", "ua_stale_browser", "ua_impossible_version",
     "ua_header_mismatch", "no_accept_language", "no_fetch_metadata", "origin_without_fetch_metadata",
     "fetch_metadata_mismatch", "client_hints_mismatch", "client_hints_missing", "tor", "datacenter",
     "crawler_unverified", "blocked_network",
@@ -147,7 +153,16 @@ _SERIALIZED = re.compile(r'(?:^|[,:;=\s])(?:rO0AB|AAEAAAD/////|gASV|[aA][cC][eE]
                          r'|(?:^|[,;=\s])[OC]:\d+:"[\w\\]+":\d+:\{')
 # An interactsh-style callback hostname: a 20-character id in base32hex, then a 13-character nonce in z-base-32,
 # as one 33-character label. Callback servers run on any domain, so this matches the shape, not the domain.
-_OOB_SHAPE = re.compile(r"(?<![a-z0-9-])[0-9a-v]{20}[ybndrfg8ejkmcpqxot1uwisza345h769]{13}\.[a-z0-9-]+")
+# A build tool's file name can have the shape too: a letter and an MD5 hash, as in v3b9d1c7e...8e1f.main.js. So a
+# label that is an MD5 hash with one character added at either end doesn't count, whatever follows it. The random 13
+# characters of a callback's label fit that about once in 20,000, before its 20-character id. A callback host with a
+# file extension after it still counts, because an app that serves /favicon/<host>.png fetches the host.
+_OOB_LABEL = (r"[0-9a-v]{20}[ybndrfg8ejkmcpqxot1uwisza345h769]{13}"
+              r"(?<![0-9a-z][0-9a-f]{32})(?<![0-9a-f]{32}[a-z])\.[a-z0-9-]+")
+_OOB_SHAPE = re.compile(r"(?<![a-z0-9-])" + _OOB_LABEL)
+# In a cookie the label must follow //, @, or a space, as a host does in a URL, an address, or a command. A signed
+# cookie is a random token, a dot, and a signature, which can have the shape by chance.
+_OOB_IN_COOKIE = re.compile(r"(?://|[@\s])" + _OOB_LABEL)
 _SINGLE_LABEL = re.compile(r"[a-z0-9_-]+")
 _PORT_START = re.compile(r":[0-9]")
 # A token header is JSON, so it starts with { and base64 makes that ey, or ew when whitespace follows the brace.
@@ -166,6 +181,12 @@ _TEMPLATE_PROBE = re.compile(r"(?:\{\{|\$\{|#\{|<%=?|\{%=?|\[\[|@\()\s*\d{1,6}\s
                              r"(?:\}\}|\}|%>|%\}|\]\]|\))")
 # An event handler inside a tag, such as <svg onload=...> or <img src=x onerror=...>
 _EVENT_HANDLER = re.compile(r"<[a-z][a-z0-9-]*\b[^<>]{0,200}?[\s/\"']on[a-z]{3,20}\s*=")
+# A script that runs in the page when an app echoes the URL back: a script tag, or a javascript: or vbscript: link as
+# a parameter's value. Browsers drop tabs and line breaks inside a link's scheme, so java%09script: still runs.
+_SCRIPT_TAG = re.compile(r"<\s*script\b")
+_FIREFOX_115_SYSTEMS = re.compile(r"windows nt 6\.[1-3]|mac os x 10[._]1[2-4](?![0-9])")
+_SCRIPT_LINK = re.compile(r"(?:^|[?&=])\s*(?:javascript|vbscript)\s*:")
+_LINK_IGNORED = re.compile(r"[\t\r\n\x00]")
 # MongoDB operators that bypass a password check or read data, as a JSON key or a bracketed parameter name.
 _NOSQL_OPERATORS = frozenset({"$ne", "$gt", "$gte", "$lt", "$lte", "$in", "$nin", "$not", "$nor", "$or", "$regex",
                               "$where", "$exists", "$expr", "$function", "$accumulator", "$elemmatch"})
@@ -272,14 +293,45 @@ def _platform_from_ua(ua_lower: str) -> Optional[str]:
     return None
 
 
+def _names_attack_tool(ua: str, rp: Rulepack) -> bool:
+    lower = ua.lower()
+    return ua in rp.bad_user_agents or any(m in lower for m in rp.bad_user_agent_markers)
+
+
+def _named_scanner(ua: str, rp: Rulepack) -> Optional[str]:
+    """The entry for the scanner this user agent names, if any. When it names an attack tool too, that one counts."""
+    lower = ua.lower()
+    entry = next((m for m in rp.scanner_user_agent_markers if m in lower), None)
+    return None if entry is None or _names_attack_tool(ua, rp) else entry
+
+
+# What the checks on whether a browser is genuine raise.
+BROWSER_CHECKS = frozenset({
+    "ua_forged", "ua_impossible_version", "ua_stale_browser", "ua_header_mismatch", "no_accept_language",
+    "no_fetch_metadata", "origin_without_fetch_metadata", "client_hints_missing", "client_hints_mismatch",
+    "fetch_metadata_mismatch"})
+
+
+def _settle_scanner(out: SignalSet) -> None:
+    """Several scanners put their name in an old or partial browser string, and the browser checks find fault with it.
+    Then the name adds nothing on top, so the scanner scores as that string would without it. Otherwise ua_scanner
+    counts. A name never lowers a score, so copying one into a forged browser string gains a script nothing."""
+    keys = {s.key for s in out.items}
+    if "ua_scanner" in keys and keys & BROWSER_CHECKS:
+        out.items = [s for s in out.items if s.key != "ua_scanner"]
+
+
 def _check_user_agent(req: Request, rp: Rulepack, out: SignalSet, browser: bool = True) -> None:
-    """With browser False (a verified crawler), only the attack tool, automation, and tool checks run."""
+    """With browser False (a verified crawler), only the attack tool, scanner, automation, and tool checks run."""
     ua = req.user_agent.strip()
     if not ua or ua == "-":
         out.add("ua_missing", "no user agent")
         return
     lower = ua.lower()
-    if ua in rp.bad_user_agents or any(m in lower for m in rp.bad_user_agent_markers):
+    scanner = _named_scanner(ua, rp)
+    if scanner is not None:  # the reason names the entry, so an owner who hired the scanner can remove it
+        out.add("ua_scanner", f"user agent of a scanner that surveys sites or tests them for owners: {scanner}")
+    elif _names_attack_tool(ua, rp):
         out.add("ua_attack_tool", "user agent of a known attack tool or campaign")
     hints = req.header("sec-ch-ua").lower()
     if any(m in lower or m in hints for m in rp.automation_markers):
@@ -305,15 +357,17 @@ def _check_user_agent(req: Request, rp: Rulepack, out: SignalSet, browser: bool 
             out.add("ua_stale_browser", "Opera on the Presto engine, which Opera replaced in 2013")
         chrome = _chrome_major(lower)
         firefox = _firefox_major(lower)
-        # Windows 7 and 8 can't run Chrome after 109, so 109 is current for them.
+        # Windows 7 and 8 can't run Chrome after 109, so 109 is current for them. Firefox 115, a long-support
+        # release, is likewise the last Firefox for Windows 7, 8, and 8.1 and for macOS 10.12 to 10.14.
         frozen = chrome == 109 and re.search(r"windows nt 6\.[0-3]", lower) is not None
+        frozen_firefox = firefox == 115 and _FIREFOX_115_SYSTEMS.search(lower) is not None
         if chrome is not None and not frozen and chrome < rp.min_browser_versions.get("chrome", 0):
             out.add("ua_stale_browser", f"desktop Chrome {chrome}, which auto-update replaced long ago")
-        elif firefox is not None and firefox < rp.min_browser_versions.get("firefox", 0):
+        elif firefox is not None and not frozen_firefox and firefox < rp.min_browser_versions.get("firefox", 0):
             out.add("ua_stale_browser", f"desktop Firefox {firefox}, which auto-update replaced long ago")
 
 
-def _check_headers(req: Request, out: SignalSet) -> None:
+def _check_headers(req: Request, rp: Rulepack, out: SignalSet) -> None:
     ua = req.user_agent
     if not is_browser_ua(ua):
         # A real browser under a user-agent override still sends these. Node's fetch sends Sec-Fetch-Mode alone,
@@ -394,6 +448,20 @@ def _content(req: Request) -> str:
     if "%" in text:  # one more level, for a URL carried inside another URL's parameter
         text = text + "\n" + unquote(text)
     return unicodedata.normalize("NFKC", text).lower()
+
+
+def _url_runs_script(req: Request) -> bool:
+    """A script in the path or query, read as an app might decode it: once, and once more for a URL inside a
+    parameter. No real visitor needs one there, unlike a body, where an editor may save a page's embed code."""
+    text = unquote_plus(req.path + ("?" + req.query if req.query else ""))
+    levels = [text, unquote(text)] if "%" in text else [text]
+    for level in levels:
+        level = unicodedata.normalize("NFKC", level).lower()
+        if _SCRIPT_TAG.search(level) or _EVENT_HANDLER.search(level):
+            return True
+        if _SCRIPT_LINK.search(_LINK_IGNORED.sub("", level)):
+            return True
+    return False
 
 
 def _parse_inet_aton(host: str) -> Optional[ipaddress.IPv4Address]:
@@ -691,7 +759,10 @@ def _check_content(req: Request, rp: Rulepack, out: SignalSet, fetches_urls: boo
     elif _OOB_SHAPE.search(text) or (hosts_read != text and _OOB_SHAPE.search(hosts_read)):
         out.add("oob_callback_shape", "contains a hostname shaped like an interactsh callback, on any domain")
     slashed = text.replace("\\", "/")  # Windows servers read ..\\..\\ as ../../
-    if any(m in text or m in slashed for m in rp.injection_markers):
+    if _url_runs_script(req):  # in place of injection_probe: the same test string, where only an attack puts it
+        out.add("script_injection", "the URL carries a script tag, an event handler, or a javascript: link, which "
+                                    "runs in the page when the app echoes it")
+    elif any(m in text or m in slashed for m in rp.injection_markers):
         out.add("injection_probe", "contains an injection test string")
     elif _TEMPLATE_PROBE.search(text):
         out.add("injection_probe", "contains a template injection test, such as {{7*7}} or ${7*7}")
@@ -780,12 +851,32 @@ def header_values(req: Request) -> List[str]:
     return [unicodedata.normalize("NFKC", v).lower() for v in values if v]
 
 
+def _names_callback(shape: re.Pattern, text: str) -> bool:
+    """Whether the text holds a callback host, as sent or once its percent-encoding is undone: once, and once more
+    for a URL inside another URL's parameter. The F of %2F would otherwise run into the host's first label."""
+    levels = [text]
+    while "%" in levels[-1] and len(levels) < 3:
+        levels.append(unquote(levels[-1]))
+    for level in levels:
+        level = unicodedata.normalize("NFKC", level).lower()
+        hosts_read = _as_hosts_read(level)
+        if shape.search(level) or (hosts_read != level and shape.search(hosts_read)):
+            return True
+    return False
+
+
 def _check_header_values(req: Request, rp: Rulepack, out: SignalSet) -> None:
     values = header_values(req)
     joined = "\n".join(values)
     hosts_read = _as_hosts_read(joined)  # a soft hyphen or 。 in a callback domain, as in the body
     if rp.oob_pattern.search(joined) or (hosts_read != joined and rp.oob_pattern.search(hosts_read)):
         out.add("oob_callback", "a header names an out-of-band callback service used to confirm blind attacks")
+    else:
+        sent = "\n".join(value for name, value in req.headers.items() if name not in _HEADER_VALUE_SKIP)
+        cookies = "\0".join(value for _, value in req.cookies())  # \0, so the start of a value isn't a space
+        if _names_callback(_OOB_SHAPE, sent) or _names_callback(_OOB_IN_COOKIE, unquote_plus(cookies)):
+            out.add("oob_callback_shape", "a header or cookie contains a hostname shaped like an interactsh callback, "
+                                          "on any domain")
     if any(m in joined for m in rp.header_markers):
         out.add("injection_probe", "a header carries an injection test string, such as ${jndi:")
     if any(serialized(value) for _, value in req.cookies()):
@@ -794,6 +885,15 @@ def _check_header_values(req: Request, rp: Rulepack, out: SignalSet) -> None:
         normal = _sql_normal(value[:VALUE_WINDOW])
         if any(p.search(normal) for p in _SQL_STRONG):
             out.add("sql_injection", "a header or cookie carries SQL injection")
+            return
+
+
+def _check_tool_headers(req: Request, rp: Rulepack, out: SignalSet) -> None:
+    """Headers some attack tools add to every request, which give the tool away under any user agent."""
+    for name, value in rp.tool_headers:
+        if req.has_header(name) and value in req.header(name).lower():
+            sent = f"{name}: {value}" if value else name
+            out.add("attack_tool_header", f"a header only an attack tool sends: {sent}")
             return
 
 
@@ -978,7 +1078,7 @@ _SQL_STRONG = tuple(re.compile(p) for p in (
     r"['\"]\s*\)*\s*(?:--[\s-]*|#)$",
 )) + (_ORDER_BY,)
 _SQL_PROBE = tuple(re.compile(p) for p in (
-    r"^[\w.@-]*['\"\\]+\)*$",          # 1'  admin"  5\\
+    r"^[\w.@-]*\s*['\"\\]+\)*$",       # 1'  admin"  5\\  3 '
     r"^['\"]+[\w.@-]*$",                 # '1
 )) + (_SQLMAP_CHARACTERS,)
 _SPACES = re.compile(r"\s+")
@@ -1196,16 +1296,113 @@ def _check_limits(req: Request, out: SignalSet) -> None:
 
 # Path
 
+_PAGE_ASSET = re.compile(r"\.(?:css|js|mjs|map|png|jpe?g|gif|svg|webp|avif|ico|bmp|woff2?|ttf|otf|eot|mp4|webm"
+                         r"|mp3|ogg)\Z")
+_SERVER_SCRIPT = re.compile(r"\.(?:php[0-9]?|phtml|aspx?|ashx|jsp|cgi)(?:/|$)")
+# More of what can run a script and hand it the rest of the path. .pl and .py are also country domains, and page caches
+# and image proxies put host names in paths, so www.example.pl/ and https://example.pl/ don't count.
+_PATH_TO_SCRIPT = re.compile(r"/cgi-bin/|\.(?:phar|asmx|svc|jspx|cf[cm]|fcgi|rb)/|(?:^|[^:])/[^/.]+\.p[ly]/")
+# What no page asset's address holds once it's decoded: a ? or #, which a second decode turns into a query or a
+# fragment (/login%3f.png), a null byte or a line break, which can end the path early (/login%00.png), a \, and a %
+# that's left over, which servers read in different ways (/login%u003f.png).
+_NOT_IN_ASSET = re.compile(r"[\x00-\x1f\x7f\\?#%]")
+_CGI_FOLDER = "/cgi-bin/"
+# WordPress's folder for pictures and documents, and a name in it that a server may run, with or without more path after
+# it. An attacker uploads one to run it. A picture that WordPress stores as index.php_.png isn't one.
+_UPLOADS_FOLDER = "/wp-content/uploads/"
+_RUNNABLE = re.compile(r"\.(?:ph(?:p[0-9s]?|t|tml?|ar)|aspx?|ashx|asmx|jspx?|cf[cm]|f?cgi)(?:[/\x00]|\Z)")
+# What follows /cgi-bin/ in the address of a page asset that no script there answers: a file in the folder itself, or
+# in a folder that sites name for their assets, as in images/nav/logo.gif. A server runs the script that a path names,
+# whatever comes after it, so luci/x.css is a request for luci.
+_CGI_ASSET = re.compile(r"(?:(?:images?|img|icons?|pics|graphics|media|css|styles?|js|static|assets|fonts?)/"
+                        r"(?:[^/.\x00-\x1f\x7f\\?#%]+/)*)?[^/\x00-\x1f\x7f\\?#%]+\Z")
+# A . or .. segment, plain or encoded, as in /cgi-bin/x/.%2e/%%32%65%%32%65/bin/sh. Browsers resolve these before they
+# send a path, so only a tool sends one. has_dot_segments knows every spelling but the overlong one, %c0%ae.
+_DOT_SEGMENT = re.compile(r"(?:[/\\]|%(?:25)*(?:2f|5c)|%c0%af)(?:\.|%(?:25)*2e|%%32%65|%c0%ae){1,2}"
+                          r"(?:[/\\;]|%(?:25)*(?:2f|5c)|%c0%af|$)")
+
+
+def _uploaded_script(path: str) -> bool:
+    at = path.find(_UPLOADS_FOLDER)
+    return at >= 0 and _RUNNABLE.search(path, at) is not None
+
+
 def _check_path(req: Request, rp: Rulepack, out: SignalSet, route_prefix: str = "") -> None:
     """Scanner word-list paths, in the raw path and in canonical form, so /%2eenv and /.git;x/config count. An
     entry inside the matched route's own path prefix is the site's, as /wp-login.php is on a WordPress site that
-    names it as a route, so it doesn't count there."""
+    names it as a route, so it doesn't count there. A page asset (a stylesheet, script, image, or font) under a
+    folder entry such as /wp-content/ is a reader of a site on that platform loading the page, so folder entries
+    don't count for it. Hidden folders such as /.git/ and file entries such as /.env still do, and so does a path
+    with a server script before the asset, as in /uploads/x.php/style.css. A .pl folder is a script only in /cgi-bin/:
+    elsewhere it's more likely a page cache's folder for a site, as in /wp-content/cache/example.pl/style.css.
+
+    The rule pack lists the scripts under /cgi-bin/ that attackers go after. They count whatever follows the name, and
+    so does a path with a dot segment, even one that leaves no /cgi-bin/ once it's resolved. Anything else there is
+    cgi_path, which needs a second oddity to challenge: scanners guess names in that folder, but older sites and ad
+    trackers serve real scripts from it, and a script's own stylesheets carry its name. The engine counts the names one
+    sender asks for that the app doesn't have. Page assets that no script answers (see _CGI_ASSET) never count. A route
+    that covers the folder makes all of it the site's."""
     canonical = req.canonical_path
-    paths = (req.path.lower(), canonical, canonical + "/")
+    raw = req.path.lower()
+    paths = (raw, canonical, canonical + "/")
     declared = route_prefix + "/" if route_prefix else ""
     entries = [p for p in rp.scanner_paths if p not in declared] if declared else rp.scanner_paths
+    script = _SERVER_SCRIPT.search(canonical) or (_CGI_FOLDER in canonical and ".pl/" in canonical)
+    asset = _PAGE_ASSET.search(canonical) and not script
+    if asset:
+        entries = [p for p in entries if not p.endswith("/") or p.startswith("/.") or _CGI_FOLDER in p]
+    # The path decoded, with its dot segments and ;parameters still in place: /%63gi-bin/.%2e/x as /cgi-bin/../x.
+    opened = re.sub("/{2,}", "/", decoded_path(req.path).replace("\\", "/").lower())
+    cgi = any(_CGI_FOLDER in path for path in (*paths, opened))
+    climbs = cgi and (has_dot_segments(req.path) or _DOT_SEGMENT.search(raw))
+    if cgi:
+        paths += (opened,)
+        served = asset and not climbs and all(_CGI_ASSET.match(path.partition(_CGI_FOLDER)[2])
+                                              for path in (canonical, opened))
+        if served or _CGI_FOLDER in declared:
+            cgi, entries = False, [p for p in entries if _CGI_FOLDER not in p]
     if any(p in path for p in entries for path in paths):
         out.add("scanner_path", "path from a vulnerability scanner's word list")
+    elif any(_uploaded_script(p) for p in (canonical, opened)) and not _uploaded_script(declared):  # or a route's
+        out.add("scanner_path", "a server script in the folder for uploads, which holds pictures and documents")
+    elif cgi and climbs:
+        out.add("scanner_path", "a path through /cgi-bin/ with a . or .. segment, which browsers resolve before they "
+                                "send it")
+    elif cgi:
+        out.add("cgi_path", "a script in /cgi-bin/, a folder scanners guess names in and few sites still have")
+
+
+def cgi_script(req: Request) -> str:
+    """The script a path in /cgi-bin/ names: the path up to the first name in the folder. What follows it is the
+    script's own input, which a tracker may fill with an ID."""
+    path = req.canonical_path
+    at = path.find(_CGI_FOLDER)
+    end = path.find("/", at + len(_CGI_FOLDER)) if at >= 0 else -1
+    return path if end < 0 else path[:end]
+
+
+def is_page_asset(req: Request) -> bool:
+    """True for a request that looks like it loads a page asset: a GET or HEAD whose path ends in an asset's file name.
+    Limits with assets_as_one count these at a discount, so a path that servers are known to read as something else is
+    not one: a server script before the asset (/login.php/x.png), a ;parameter before the file name (/login;/x.png), a
+    dot segment (/login/..%2fx.png), a character that ends a path (see _NOT_IN_ASSET), a file with no name
+    (/login/.png), or a wiki's page about a file (/wiki/File:Map.png). The query doesn't count either way:
+    /login.php?x=.png is a page, and /site.css?v=2 an asset.
+
+    An app's own route can still answer such a path with a page: /search/<term> takes /search/x.png as a search. The
+    path can't tell, so a route like that needs a limit of its own."""
+    if req.method not in ("GET", "HEAD") or req.method_override:
+        return False
+    canonical = req.canonical_path
+    if not _PAGE_ASSET.search(canonical) or _SERVER_SCRIPT.search(canonical) or _PATH_TO_SCRIPT.search(canonical):
+        return False
+    name = canonical.rpartition("/")[2]
+    if name.startswith(".") or ":" in name:
+        return False
+    text = decoded_path(req.path)
+    path, _, params = text.partition(";")  # /site.css;jsessionid=1 is the asset, however a server reads it
+    return not (_NOT_IN_ASSET.search(text) or "/" in params or path.endswith("/")
+                or any(segment in (".", "..") for segment in path.split("/")))
 
 
 # Network
@@ -1225,7 +1422,8 @@ def request_signals(req: Request, rp: Rulepack, weights: Optional[Mapping[str, i
                     disabled: Iterable[str] = (), kind: str = "human",
                     forbidden_fields: Iterable[str] = (), route_prefix: str = "",
                     fetches_urls: bool = False) -> List[Signal]:
-    """route_prefix is the matched route's path_prefix in canonical form, and fetches_urls the action's setting."""
+    """route_prefix is the part of the path that the matched route names, in canonical form (see Route.declared), and
+    fetches_urls the action's setting."""
     out = SignalSet(weights, disabled)
     machine = kind == "machine"
     checks = []
@@ -1238,7 +1436,7 @@ def request_signals(req: Request, rp: Rulepack, weights: Optional[Mapping[str, i
         checks.append(("user agent", lambda: _check_user_agent(req, rp, out, browser=False)))
     elif not machine:
         checks += [("user agent", lambda: _check_user_agent(req, rp, out)),
-                   ("headers", lambda: _check_headers(req, out))]
+                   ("headers", lambda: _check_headers(req, rp, out))]
     if crawler is not None and verified is False:
         out.add("crawler_unverified", f"says it is {crawler.name} but comes from outside the networks "
                                       f"{crawler.name}'s operator publishes")
@@ -1247,6 +1445,7 @@ def request_signals(req: Request, rp: Rulepack, weights: Optional[Mapping[str, i
         ("content", lambda: _check_content(req, rp, out, fetches_urls)),
         ("values", lambda: _check_values(req, out)),
         ("header values", lambda: _check_header_values(req, rp, out)),
+        ("tool headers", lambda: _check_tool_headers(req, rp, out)),
         ("line breaks", lambda: _check_crlf(req, out)),
         ("tokens", lambda: _check_tokens(req, out)),
         ("framing", lambda: _check_framing(req, out)),
@@ -1260,4 +1459,5 @@ def request_signals(req: Request, rp: Rulepack, weights: Optional[Mapping[str, i
         except Exception:  # RecursionError and MemoryError included: one check failing must not stop the others
             log.exception("oluso: the %s check failed on this request; the other checks still ran", name)
             out.add("check_error", f"the {name} check failed on this input")
+    _settle_scanner(out)
     return out.items

@@ -115,6 +115,35 @@ class ChallengeTests(unittest.TestCase):
             self.assertFalse(self.challenges.redeem(req("/", ip="198.51.100.7", headers=with_cookie(
                 chrome_headers(), junk)), SITE, config))
 
+    def test_five_page_assets_use_a_pass_once(self):
+        # A page with 40 images used to spend a pass of 30 on itself, so its last 11 images were missing.
+        config = policy(max_uses=30).challenge
+
+        def redeems(paths, method="GET"):
+            """How many of the paths a fresh pass opens, in order, before it is used up."""
+            puzzle = self.challenges.issue(self.client, SITE, config)
+            headers = with_cookie(chrome_headers(), self.challenges.solve(
+                self.client, SITE, config, puzzle["token"], solve(puzzle["token"], puzzle["difficulty"])))
+            opened = [self.challenges.redeem(req(path, method, ip="198.51.100.7", headers=headers), SITE, config)
+                      for path in paths]
+            self.assertEqual(opened, sorted(opened, reverse=True))  # once it's used up, it stays used up
+            return sum(opened)
+        page = ["/account"] + [f"/img/{n}.png" for n in range(40)]
+        self.assertEqual(redeems(page * 3 + ["/account"]), 3 * 41 + 1)
+        self.assertEqual(redeems(["/a"] * 40), 30)
+        self.assertEqual(redeems(["/a.css"] * 200), 150)
+        self.assertEqual(redeems(["/a.css"] + ["/a"] * 40), 30)  # part of five is one use
+        # An asset the engine counts as a page, on a route the policy names, uses the pass in full.
+        puzzle = self.challenges.issue(self.client, SITE, config)
+        headers = with_cookie(chrome_headers(), self.challenges.solve(
+            self.client, SITE, config, puzzle["token"], solve(puzzle["token"], puzzle["difficulty"])))
+        self.assertEqual(sum(self.challenges.redeem(req("/search/x.png", ip="198.51.100.7", headers=headers), SITE,
+                                                    config, asset=False) for _ in range(40)), 30)
+        # What only looks like an asset uses the pass in full.
+        for path, method in (("/login.php/x.png", "GET"), ("/login;/x.png", "GET"), ("/a.css", "POST")):
+            with self.subTest(path=path, method=method):
+                self.assertEqual(redeems([path] * 40, method), 30)
+
     def test_a_token_kept_from_before_must_meet_todays_difficulty(self):
         stockpiled = self.issue()
         d = stockpiled["difficulty"]

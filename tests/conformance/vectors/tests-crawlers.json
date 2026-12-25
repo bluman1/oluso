@@ -4,7 +4,7 @@
 "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
 ["no_accept_language",30,"browser user agent without Accept-Language"],
 ["no_fetch_metadata",25,"browser user agent without the Sec-Fetch headers it always sends"],
-{"policy":"v","rulepack":"oluso-default@2026.12.21.7","rulepack_digest":"ee543b2d25d2b5f58ff694d7e2195dd03468d87b819dc741ecbeb1a02c8e49f3"},
+{"policy":"v","rulepack":"oluso-default@2026.12.24.1","rulepack_digest":"af74a3184561751aa8f313ad4ca328eef45fd2b31af2cfa11b7ac18fbdfffb73"},
 {"policy":{"$":0},"store":0,"labels":{"$":4}},
 [{"$":5}],
 {"ip":"66.249.66.1","asn":15169,"scheme":"https"},

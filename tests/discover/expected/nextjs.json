@@ -1,0 +1,741 @@
+{
+ "scan": {
+  "found": {
+   "frameworks": [
+    "nextjs"
+   ],
+   "hosting": [
+    "vercel"
+   ],
+   "payments": [
+    "stripe"
+   ],
+   "messaging": [],
+   "sessions": [
+    "next-auth"
+   ]
+  },
+  "session_keys": [
+   "next-auth.session-token",
+   "__Secure-next-auth.session-token",
+   "authjs.session-token",
+   "__Secure-authjs.session-token"
+  ],
+  "routes": [
+   {
+    "use": "webhook",
+    "path": "/api/webhooks/stripe",
+    "methods": [
+     "POST"
+    ],
+    "at": "app/api/webhooks/stripe/route.ts"
+   },
+   {
+    "use": "password-reset",
+    "path": "/forgot-password",
+    "methods": null,
+    "at": "app/(auth)/forgot-password/page.tsx"
+   },
+   {
+    "use": "verify-code",
+    "path": "/api/otp/verify",
+    "methods": [
+     "POST"
+    ],
+    "at": "app/api/otp/verify/route.ts"
+   },
+   {
+    "use": "send-code",
+    "path": "/api/otp/send",
+    "methods": [
+     "POST"
+    ],
+    "at": "app/api/otp/send/route.ts"
+   },
+   {
+    "use": "sign-up",
+    "path": "/api/signup",
+    "methods": [
+     "POST"
+    ],
+    "at": "app/api/signup/route.ts"
+   },
+   {
+    "use": "sign-in",
+    "path": "/api/auth/callback/credentials",
+    "methods": [
+     "POST"
+    ],
+    "at": "app/api/auth/[...nextauth]/route.ts"
+   },
+   {
+    "use": "sign-in",
+    "path": "/login",
+    "methods": null,
+    "at": "app/(auth)/login/page.tsx"
+   },
+   {
+    "use": "checkout",
+    "path": "/api/checkout",
+    "methods": [
+     "POST"
+    ],
+    "at": "app/api/checkout/route.ts"
+   },
+   {
+    "use": "export",
+    "path": "/api/orders/{id}/export",
+    "methods": [
+     "GET"
+    ],
+    "at": "app/api/orders/[id]/export/route.ts"
+   },
+   {
+    "use": "subscribe",
+    "path": "/api/newsletter",
+    "methods": null,
+    "at": "pages/api/newsletter.ts"
+   },
+   {
+    "use": "search",
+    "path": "/api/search",
+    "methods": [
+     "GET"
+    ],
+    "at": "app/api/search/route.ts"
+   }
+  ],
+  "unresolved": [],
+  "other": [
+   {
+    "path": "/api/auth",
+    "methods": [
+     "GET",
+     "POST"
+    ],
+    "at": "app/api/auth/[...nextauth]/route.ts"
+   },
+   {
+    "path": "/api/login-history",
+    "methods": [
+     "GET"
+    ],
+    "at": "app/api/login-history/route.ts"
+   },
+   {
+    "path": "/products/{slug}",
+    "methods": null,
+    "at": "app/products/[slug]/page.tsx"
+   }
+  ],
+  "truncated": false
+ },
+ "policy": {
+  "version": "discovered-1",
+  "description": "Written by oluso-shield init from the routes it found in the app. Starts in shadow mode. Check each route's path, and report the outcomes this policy names (the X-Oluso-Outcome header or your adapter's outcome attribute). Then replay your logs with python -m oluso.replay and enforce one route at a time.",
+  "mode": "shadow",
+  "session_keys": [
+   "next-auth.session-token",
+   "__Secure-next-auth.session-token",
+   "authjs.session-token",
+   "__Secure-authjs.session-token"
+  ],
+  "address_flag_verdict": "challenge",
+  "routes": [
+   {
+    "name": "sign-in",
+    "path_prefix": "/api/auth/callback/credentials",
+    "action": "login",
+    "methods": [
+     "POST"
+    ],
+    "description": "Where your sign-in form posts. Found at app/api/auth/[...nextauth]/route.ts."
+   },
+   {
+    "name": "export",
+    "path_prefix": "/api/orders/{id}/export",
+    "action": "export",
+    "description": "Where a user downloads their data in bulk. Found at app/api/orders/[id]/export/route.ts."
+   },
+   {
+    "name": "webhook",
+    "path_prefix": "/api/webhooks/stripe",
+    "action": "webhook",
+    "kind": "machine",
+    "description": "Calls from another company's servers, such as a payment processor's webhooks. List the networks it calls from in allow_networks. Found at app/api/webhooks/stripe/route.ts."
+   },
+   {
+    "name": "verify-code",
+    "path_prefix": "/api/otp/verify",
+    "action": "verify_code",
+    "methods": [
+     "POST"
+    ],
+    "description": "Where the code is entered. Found at app/api/otp/verify/route.ts."
+   },
+   {
+    "name": "send-code",
+    "path_prefix": "/api/otp/send",
+    "action": "send_code",
+    "methods": [
+     "POST"
+    ],
+    "description": "Where your app asks for a sign-in or verification code. Found at app/api/otp/send/route.ts."
+   },
+   {
+    "name": "subscribe",
+    "path_prefix": "/api/newsletter",
+    "action": "subscribe",
+    "methods": [
+     "POST"
+    ],
+    "description": "Where someone signs up for your newsletter. Found at pages/api/newsletter.ts."
+   },
+   {
+    "name": "checkout",
+    "path_prefix": "/api/checkout",
+    "action": "checkout",
+    "methods": [
+     "POST"
+    ],
+    "description": "Where a payment is submitted. Found at app/api/checkout/route.ts."
+   },
+   {
+    "name": "search",
+    "path_prefix": "/api/search",
+    "action": "search",
+    "methods": [
+     "GET"
+    ],
+    "description": "Your search. Found at app/api/search/route.ts."
+   },
+   {
+    "name": "sign-up",
+    "path_prefix": "/api/signup",
+    "action": "signup",
+    "methods": [
+     "POST"
+    ],
+    "description": "Where your sign-up form posts. Found at app/api/signup/route.ts."
+   },
+   {
+    "name": "password-reset",
+    "path_prefix": "/forgot-password",
+    "action": "reset",
+    "methods": [
+     "POST"
+    ],
+    "description": "Where a reset request posts. Found at app/(auth)/forgot-password/page.tsx."
+   },
+   {
+    "name": "sign-in-2",
+    "path_prefix": "/login",
+    "action": "login",
+    "methods": [
+     "POST"
+    ],
+    "description": "Where your sign-in form posts. Found at app/(auth)/login/page.tsx."
+   },
+   {
+    "name": "decoy",
+    "path_prefix": "/admin-backup/",
+    "decoy": true,
+    "description": "A path no real user visits. Link it from nowhere; anyone who asks for it is scanning."
+   }
+  ],
+  "actions": {
+   "default": {
+    "description": "Every route no other action covers.",
+    "challenge_at": 60,
+    "block_at": 100,
+    "limits": [
+     {
+      "name": "not-found-surge",
+      "by": "all",
+      "max": 60,
+      "window": 600,
+      "outcome": "not_found",
+      "verdict": "challenge",
+      "min_failure_ratio": 0.5,
+      "description": "The whole site answering not found far more than usual."
+     }
+    ]
+   },
+   "webhook": {
+    "description": "Calls from other companies' servers.",
+    "limits": []
+   },
+   "reset": {
+    "description": "Password reset requests, which send an email or a text.",
+    "challenge_at": 50,
+    "block_at": 90,
+    "weights": {
+     "unread_input": 90
+    },
+    "limits": [
+     {
+      "name": "reset-ip",
+      "by": "ip",
+      "max": 5,
+      "window": 3600,
+      "verdict": "challenge",
+      "description": "Reset requests from one address."
+     },
+     {
+      "name": "reset-account",
+      "by": "target",
+      "max": 3,
+      "window": 3600,
+      "verdict": "challenge",
+      "description": "Reset requests for one account."
+     },
+     {
+      "name": "reset-surge",
+      "by": "all",
+      "max": 30,
+      "window": 3600,
+      "verdict": "challenge",
+      "surge_factor": 5,
+      "baseline_windows": 168,
+      "description": "Reset requests far above the usual rate."
+     }
+    ]
+   },
+   "send_code": {
+    "description": "Sending a code by text. Name the phone number's body field in KEY_FIELDS (phone), and list the destinations you serve in key_values, as in {\"phone_prefix\": [\"44\", \"33\"]}, so texts to anywhere else are refused. 1 covers every country that shares the +1 code; list area codes such as 1212 to serve only some of them.",
+    "limits": [
+     {
+      "name": "code-ip",
+      "by": "ip",
+      "max": 5,
+      "window": 3600,
+      "verdict": "challenge",
+      "description": "Codes requested from one address."
+     },
+     {
+      "name": "code-number",
+      "by": "phone",
+      "max": 5,
+      "window": 3600,
+      "verdict": "challenge",
+      "description": "Codes sent to one number: someone flooding one person's phone."
+     },
+     {
+      "name": "code-numbers-per-ip",
+      "by": "ip",
+      "max": 3,
+      "window": 3600,
+      "distinct": "phone",
+      "verdict": "challenge",
+      "flag_ttl": 3600,
+      "description": "One address asking for codes to many numbers."
+     },
+     {
+      "name": "code-unverified-ip",
+      "by": "ip",
+      "max": 3,
+      "window": 3600,
+      "verdict": "challenge",
+      "flag_ttl": 3600,
+      "confirmed_by": "code_verified",
+      "description": "Codes from one address that are never entered."
+     },
+     {
+      "name": "code-unverified-prefix",
+      "by": "phone_prefix",
+      "max": 10,
+      "window": 3600,
+      "verdict": "challenge",
+      "passable": true,
+      "confirmed_by": "code_verified",
+      "min_unconfirmed_ratio": 0.8,
+      "description": "Texts to one number range that are almost never entered: SMS pumping, where the range's owner is paid for each text you send. Passable, so pumping can't shut the range for the people in it."
+     },
+     {
+      "name": "code-surge",
+      "by": "all",
+      "max": 100,
+      "window": 3600,
+      "verdict": "challenge",
+      "surge_factor": 5,
+      "baseline_windows": 168,
+      "description": "Codes sent far above the usual rate."
+     }
+    ]
+   },
+   "verify_code": {
+    "description": "Entering a code. Report code_verified when it's right and wrong_code when it isn't.",
+    "limits": [
+     {
+      "name": "verify-number-failures",
+      "by": "phone",
+      "max": 5,
+      "window": 3600,
+      "outcome": "wrong_code",
+      "verdict": "challenge",
+      "description": "Wrong codes for one number."
+     },
+     {
+      "name": "verify-ip-failures",
+      "by": "ip",
+      "max": 10,
+      "window": 3600,
+      "outcome": "wrong_code",
+      "verdict": "challenge",
+      "flag_ttl": 3600,
+      "description": "Wrong codes from one address."
+     }
+    ]
+   },
+   "signup": {
+    "description": "Account creation. Fields that would make the new account an admin are refused.",
+    "challenge_at": 50,
+    "block_at": 90,
+    "weights": {
+     "unread_input": 90
+    },
+    "forbidden_fields": [
+     "is_admin",
+     "is_staff",
+     "is_superuser",
+     "role",
+     "permissions"
+    ],
+    "limits": [
+     {
+      "name": "signup-ip",
+      "by": "ip",
+      "max": 5,
+      "window": 3600,
+      "verdict": "challenge",
+      "description": "Sign-ups from one address."
+     },
+     {
+      "name": "signup-surge",
+      "by": "all",
+      "max": 30,
+      "window": 3600,
+      "verdict": "challenge",
+      "surge_factor": 5,
+      "baseline_windows": 168,
+      "description": "Sign-ups far above the usual rate."
+     }
+    ]
+   },
+   "login": {
+    "description": "Sign-in. Report failure in the response status (401) or with the outcome header when your form re-renders with 200.",
+    "challenge_at": 50,
+    "block_at": 90,
+    "weights": {
+     "unread_input": 90
+    },
+    "limits": [
+     {
+      "name": "login-ip-failures",
+      "by": "ip",
+      "max": 10,
+      "window": 900,
+      "outcome": "failure",
+      "verdict": "challenge",
+      "description": "Failed sign-ins from one address."
+     },
+     {
+      "name": "login-ip-burst",
+      "by": "ip",
+      "max": 30,
+      "window": 300,
+      "verdict": "challenge",
+      "flag_ttl": 3600,
+      "passable": true,
+      "description": "Sign-in attempts from one address, failed or not."
+     },
+     {
+      "name": "login-ip-pace",
+      "by": "ip",
+      "max": 5,
+      "window": 10,
+      "verdict": "challenge",
+      "passable": true,
+      "people_only": true,
+      "description": "Requests to sign in from one address within ten seconds: a script, or many people at once. Every POST under the sign-in path counts, so raise max if a sign-in takes several. Passable, and it sets no flag, because an office can trip it."
+     },
+     {
+      "name": "login-session-pace",
+      "by": "session",
+      "max": 4,
+      "window": 10,
+      "verdict": "challenge",
+      "flag_ttl": 600,
+      "passable": true,
+      "people_only": true,
+      "description": "Requests to sign in from one session within ten seconds, faster than a person retypes a password. Every POST under the sign-in path counts, so raise max if a sign-in takes several."
+     },
+     {
+      "name": "login-accounts-per-ip",
+      "by": "ip",
+      "max": 10,
+      "window": 3600,
+      "distinct": "target",
+      "outcome": "failure",
+      "verdict": "challenge",
+      "flag_ttl": 3600,
+      "min_failure_ratio": 0.8,
+      "description": "One address failing on many different accounts, nearly every account it tries: credential stuffing."
+     },
+     {
+      "name": "login-client-spread",
+      "by": "fingerprint_ips",
+      "max": 10,
+      "window": 3600,
+      "outcome": "failure",
+      "verdict": "block",
+      "flag_ttl": 3600,
+      "min_failure_ratio": 0.8,
+      "description": "One client setup failing from many addresses, nearly every time: a password spray over proxies."
+     },
+     {
+      "name": "login-account-spread",
+      "by": "target_ips",
+      "max": 5,
+      "window": 3600,
+      "outcome": "failure",
+      "verdict": "challenge",
+      "description": "One account failing from many addresses."
+     },
+     {
+      "name": "login-account-day",
+      "by": "target",
+      "max": 20,
+      "window": 86400,
+      "outcome": "failure",
+      "verdict": "challenge",
+      "description": "One account failing all day."
+     },
+     {
+      "name": "login-surge",
+      "by": "all",
+      "max": 30,
+      "window": 600,
+      "outcome": "failure",
+      "verdict": "challenge",
+      "min_failure_ratio": 0.7,
+      "description": "The whole sign-in form failing far more than usual."
+     }
+    ]
+   },
+   "checkout": {
+    "description": "Payments. Report card_declined when the processor declines a card and success when it goes through, with the card's fingerprint from your processor as the card key.",
+    "limits": [
+     {
+      "name": "checkout-session-declines",
+      "by": "session",
+      "max": 3,
+      "window": 3600,
+      "outcome": "card_declined",
+      "verdict": "challenge",
+      "description": "Declined cards in one session."
+     },
+     {
+      "name": "checkout-ip-declines",
+      "by": "ip",
+      "max": 5,
+      "window": 3600,
+      "outcome": "card_declined",
+      "verdict": "challenge",
+      "flag_ttl": 3600,
+      "description": "Declined cards from one address."
+     },
+     {
+      "name": "checkout-cards-per-session",
+      "by": "session",
+      "max": 3,
+      "window": 3600,
+      "distinct": "card",
+      "outcome": "card_declined",
+      "verdict": "block",
+      "flag_ttl": 3600,
+      "description": "Different cards declined in one session: card testing."
+     },
+     {
+      "name": "checkout-cards-per-ip",
+      "by": "ip",
+      "max": 4,
+      "window": 3600,
+      "distinct": "card",
+      "outcome": "card_declined",
+      "verdict": "block",
+      "flag_ttl": 3600,
+      "description": "Different cards declined from one address."
+     },
+     {
+      "name": "checkout-card-declines",
+      "by": "card",
+      "max": 3,
+      "window": 86400,
+      "outcome": "card_declined",
+      "verdict": "block",
+      "flag_ttl": 86400,
+      "description": "One card declined again and again: someone guessing its expiry date or security code."
+     },
+     {
+      "name": "checkout-decline-surge",
+      "by": "all",
+      "max": 30,
+      "window": 600,
+      "outcome": "card_declined",
+      "verdict": "challenge",
+      "min_failure_ratio": 0.5,
+      "description": "Payments declined far more than usual across the whole checkout."
+     }
+    ]
+   },
+   "export": {
+    "description": "Bulk downloads of data, which a stolen session uses to take everything at once.",
+    "limits": [
+     {
+      "name": "export-session",
+      "by": "session",
+      "max": 5,
+      "window": 3600,
+      "verdict": "challenge",
+      "description": "Exports from one session in an hour."
+     },
+     {
+      "name": "export-ip",
+      "by": "ip",
+      "max": 10,
+      "window": 3600,
+      "verdict": "challenge",
+      "description": "Exports from one address in an hour."
+     }
+    ]
+   },
+   "subscribe": {
+    "description": "Newsletter sign-ups, which bots fill with other people's addresses.",
+    "limits": [
+     {
+      "name": "subscribe-ip",
+      "by": "ip",
+      "max": 3,
+      "window": 3600,
+      "verdict": "challenge",
+      "description": "Sign-ups from one address in an hour."
+     },
+     {
+      "name": "subscribe-surge",
+      "by": "all",
+      "max": 50,
+      "window": 3600,
+      "verdict": "challenge",
+      "surge_factor": 5,
+      "baseline_windows": 168,
+      "description": "Sign-ups far above the usual rate."
+     }
+    ]
+   },
+   "search": {
+    "description": "Search, which costs more to serve than a page.",
+    "limits": [
+     {
+      "name": "search-ip",
+      "by": "ip",
+      "max": 60,
+      "window": 60,
+      "verdict": "challenge",
+      "passable": true,
+      "description": "Searches per minute from one address."
+     },
+     {
+      "name": "search-session",
+      "by": "session",
+      "max": 120,
+      "window": 600,
+      "verdict": "challenge",
+      "description": "Searches from one session in ten minutes."
+     }
+    ]
+   }
+  },
+  "global_limits": [
+   {
+    "name": "not-found-spray",
+    "by": "ip",
+    "max": 20,
+    "window": 600,
+    "outcome": "not_found",
+    "verdict": "challenge",
+    "flag_ttl": 3600,
+    "description": "One address asking for many pages that don't exist: a scanner."
+   },
+   {
+    "name": "client-not-found-spread",
+    "by": "fingerprint_ips",
+    "max": 30,
+    "window": 3600,
+    "outcome": "not_found",
+    "verdict": "challenge",
+    "min_failure_ratio": 0.3,
+    "description": "One client setup missing pages from many addresses, nearly every time: a scanner on rotating proxies."
+   },
+   {
+    "name": "ip-rate",
+    "by": "ip",
+    "max": 120,
+    "window": 60,
+    "verdict": "challenge",
+    "passable": true,
+    "assets_as_one": 5,
+    "description": "Requests per minute from one address, with five images, scripts, or other page assets counting as one. Passable, because a carrier or office address carries many people."
+   },
+   {
+    "name": "many-tools",
+    "by": "ip",
+    "max": 4,
+    "window": 3600,
+    "distinct": "fingerprint",
+    "outcome": "not_found",
+    "verdict": "challenge",
+    "flag_ttl": 86400,
+    "description": "Several different clients missing pages from one address: one machine running several tools."
+   },
+   {
+    "name": "server-error-spray",
+    "by": "ip",
+    "max": 10,
+    "window": 600,
+    "outcome": "error",
+    "verdict": "challenge",
+    "min_failure_ratio": 0.5,
+    "description": "One address causing server errors over and over: someone probing for a weak spot."
+   },
+   {
+    "name": "session-clone",
+    "by": "session_clients",
+    "max": 1,
+    "window": 3600,
+    "verdict": "challenge",
+    "description": "A signed-in session used by two different programs, such as a cookie copied from a browser into a script."
+   }
+  ],
+  "keys": {
+   "phone": {
+    "normalize": "digits",
+    "description": "The number a code is sent to, in international format. Only its digits count, so +44 7700 900123 and 447700900123 are one number."
+   },
+   "phone_prefix": {
+    "prefix_of": "phone",
+    "digits": 4,
+    "description": "The number's first four digits: its country code and, for a +1 number, its area code."
+   },
+   "card": {
+    "description": "The card fingerprint your payment processor returns."
+   }
+  },
+  "outcomes": {
+   "code_verified": "success",
+   "wrong_code": "failure",
+   "card_declined": "failure"
+  }
+ },
+ "report": "Found      Next.js, Vercel, Stripe, next-auth\nRoutes     11 to limit, 3 others\n  webhook         any   /api/webhooks/stripe            app/api/webhooks/stripe/route.ts\n  password-reset  POST  /forgot-password                app/(auth)/forgot-password/page.tsx\n  verify-code     POST  /api/otp/verify                 app/api/otp/verify/route.ts\n  send-code       POST  /api/otp/send                   app/api/otp/send/route.ts\n  sign-up         POST  /api/signup                     app/api/signup/route.ts\n  sign-in         POST  /api/auth/callback/credentials  app/api/auth/[...nextauth]/route.ts\n  sign-in         POST  /login                          app/(auth)/login/page.tsx\n  checkout        POST  /api/checkout                   app/api/checkout/route.ts\n  export          any   /api/orders/{id}/export         app/api/orders/[id]/export/route.ts\n  subscribe       POST  /api/newsletter                 pages/api/newsletter.ts\n  search          GET   /api/search                     app/api/search/route.ts\nSessions   next-auth.session-token, __Secure-next-auth.session-token, authjs.session-token, __Secure-authjs.session-token\nWrote      oluso-policy.json, in shadow mode\nNext       Wire it in: https://github.com/bluman1/oluso/blob/main/clients/js/docs/platforms.md#vercel-and-nextjs\n           Report outcomes: https://github.com/bluman1/oluso#6-tell-oluso-how-each-request-went\n           Webhooks: add allow_networks to each\n"
+}

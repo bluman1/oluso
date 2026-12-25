@@ -4,7 +4,7 @@ Oluso changes in four layers, from the most frequent to the least.
 
 | Layer | What changes | How often | Who changes it |
 |---|---|---|---|
-| Rule pack | What attacks look like: scanner paths, attack tool user agents, injection test strings for the body (`injection_markers`) and for headers (`header_markers`), callback domains, internal host names, disposable inbox domains, hosting ASNs, Tor exits, blocked networks, the oldest current browser version, and the networks of verified crawlers. | Weekly, or within the hour during an attack | Whoever maintains the pack, plus scheduled feeds |
+| Rule pack | What attacks look like: scanner paths, the user agents and headers of attack tools (`tool_headers`), injection test strings for the body (`injection_markers`) and for headers (`header_markers`), callback domains, internal host names, disposable inbox domains, hosting ASNs, Tor exits, blocked networks, the oldest current browser version, and the networks of verified crawlers. | Weekly, or within the hour during an attack | Whoever maintains the pack, plus scheduled feeds |
 | Custom rules | Named conditions on what a request carries: a business's own, and shared ones in `oluso:community`. | When the business finds a new pattern, and with each release | The business's engineers or their coding agent, and contributors |
 | Policy | What one business protects: routes, actions, thresholds, limits, trust requirements, machine callers, trusted networks, decoys. | When the business changes, or when replay shows a better setting | The business's engineers |
 | Engine | New kinds of checks or limits. | A release, with semantic versioning | Oluso's maintainers |
@@ -14,6 +14,11 @@ rule pack. Code changes only when a new kind of evidence appears, such as a new 
 
 Keep `header_markers` to strings no real client puts in a header, such as `${jndi:`. Every header value is
 searched for them, including the user agent and the referer, so a common word there would flag real users.
+
+An entry in `bad_user_agent_markers` or `scanner_user_agent_markers` matches anywhere in a user agent, so a short name
+also matches the longer names that contain it: `fimap` is inside "WiFiMap". Add the character that follows the name,
+such as `wfuzz/`, or put the whole user agent in `bad_user_agents`. An attack tool goes in the first list. A scanner
+that names itself openly, for research or for a site's owner, goes in the second, which weighs less.
 
 ## Shared rules wait for a review
 
@@ -51,9 +56,10 @@ Every change, whatever its layer, passes the same steps before it can block anyo
    custom rule, set the rule's own `mode` to `shadow`, and the rest keeps enforcing.
 5. Switch to `enforce`, or the rule to `active`.
 
-Steps 1 to 3 run in seconds to minutes and fit in CI. During an active attack you can shorten step 4 for a rule
-pack entry that matches only the attacker (a campaign's exact user agent or a network block), because replay
-already shows what it touches.
+Steps 1 to 3 run in seconds to minutes and fit in CI. A pull request to Oluso's own packs also passes the [guard
+check](../CONTRIBUTING.md#the-guard-check), which replays the change against sample browser requests and known attacks
+before anyone reviews it. During an active attack you can shorten step 4 for a rule pack entry that matches only the
+attacker (a campaign's exact user agent or a network block), because replay already shows what it touches.
 
 ## Loading a new version
 
@@ -62,8 +68,14 @@ The running engine checks the policy and rule pack files every 30 seconds (`CHEC
 request. A changed file that fails validation is logged and skipped. Every decision records the policy version
 and the rule pack's name, version, and digest, so any block can be traced to the exact data that made it.
 
-To roll back, put the previous file back, whether you edited it or `python -m oluso update --accept` did. The digest of a rule pack depends only on its content, so the rolled
-back version reports the same digest it had before.
+When you upgrade Oluso itself, upgrade every worker on one store together, and every site that shares it. Old and new
+engines can run side by side for the length of a rolling deploy: they read each other's counters, passes, and strikes,
+so the next flag on an address is as long as it would have been. But a newer engine can keep a flag under a name an
+older one doesn't look for. Until the old workers are upgraded, they let through some requests that the new ones
+challenge.
+
+To roll back, put the previous file back, whether you edited it or `python -m oluso update --accept` did. The digest
+of a rule pack depends only on its content, so the rolled back version reports the same digest it had before.
 
 ## Feeds
 
@@ -82,12 +94,17 @@ through the gate:
 ## Releasing Oluso
 
 A release is a pair of tags on one commit of `main` that CI passed on. Only the maintainer can create, move, or delete
-them.
+them. Pushing the first tag starts `.github/workflows/release.yml`, which runs every suite, builds the packages, and
+publishes `oluso-shield` to PyPI and `oluso-shield` and `oluso-shield-browser` to npm. Both registries take the upload
+through trusted publishing, so no token is stored in the repository, and each publish job waits for the maintainer to
+approve it in the `pypi` or `npm` environment.
 
-1. Raise `version` in `pyproject.toml` and `clients/js/package.json`.
-2. Change the tag in the install commands in `README.md` and `clients/go/README.md`.
+1. Raise the version in `pyproject.toml`, `oluso/__init__.py`, `clients/js/package.json`,
+   `clients/browser/package.json`, and the `Version:` line of `clients/wordpress/oluso/oluso.php`. The workflow stops
+   when the tag and these don't agree.
+2. Change the version in the `go get` commands in `README.md` and `clients/go/README.md`.
 3. Merge that, and wait for CI to pass on `main`.
-4. Tag the commit twice, once for the repository and once for the Go module, which lives in a subfolder:
+4. Tag the commit twice, once for the packages and once for the Go module, which lives in a subfolder:
 
    ```sh
    git tag -a v0.2.0 -m "Oluso 0.2.0"
@@ -95,7 +112,12 @@ them.
    git push origin v0.2.0 clients/go/v0.2.0
    ```
 
-5. Write the release notes on GitHub, with the decisions that changed since the last release.
+5. Approve the `pypi` and `npm` jobs when the build job passes.
+6. Write the release notes on GitHub, with the decisions that changed since the last release.
+
+Each registry needs a trusted publisher set up once, for repository `bluman1/oluso` and workflow `release.yml`: on
+PyPI, a publisher for the project `oluso-shield` with the environment `pypi`; on npm, one for each of the two packages
+with the environment `npm`.
 
 ## Where a language model can help
 

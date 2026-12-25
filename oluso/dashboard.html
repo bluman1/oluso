@@ -1,0 +1,756 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; img-src data:;
+  base-uri 'none'; form-action 'none'; script-src 'sha256-/HsLrxxRwd9738FyPrlmVykbqGi+L7PjrDjEgM4BoPA='">
+<meta name="referrer" content="no-referrer">
+<title>Oluso dashboard</title>
+<style>
+.viz-root {
+  color-scheme: light;
+  --plane: #f9f9f9;
+  --surface-1: #ffffff;
+  --text-primary: #191919;
+  --text-secondary: #666666;
+  --grid: #e7e7e7;
+  --axis: #c2c2c2;
+  --ring: rgba(11, 11, 11, 0.10);
+  --wash: rgba(11, 11, 11, 0.04);
+  --series-1: #257de0;
+  --v-challenge: #84b9f3;
+  --v-hold: #257de0;
+  --v-block: #0f4a96;
+  --v-allow: #c2c2c2;
+}
+@media (prefers-color-scheme: dark) {
+  .viz-root {
+    color-scheme: dark;
+    --plane: #0b0b0b;
+    --surface-1: #191919;
+    --text-primary: #efefef;
+    --text-secondary: #9c9c9c;
+    --grid: #303030;
+    --axis: #474747;
+    --ring: rgba(255, 255, 255, 0.10);
+    --wash: rgba(255, 255, 255, 0.05);
+    --series-1: #338ced;
+    --v-challenge: #1757ac;
+    --v-hold: #338ced;
+    --v-block: #9dc8f7;
+    --v-allow: #474747;
+  }
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; }
+body { background: var(--plane); }
+.viz-root {
+  min-height: 100vh; background: var(--plane); color: var(--text-primary);
+  font: 14px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif;
+}
+.page { max-width: 1240px; margin: 0 auto; padding: 24px 24px 48px; }
+header.top { display: flex; align-items: baseline; gap: 12px; flex-wrap: wrap; margin-bottom: 16px; }
+header.top h1 { font-size: 20px; font-weight: 600; margin: 0; }
+.secondary { color: var(--text-secondary); }
+.small { font-size: 12px; }
+code, .mono { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 12.5px; }
+.filters { display: flex; flex-wrap: wrap; gap: 12px; align-items: end; margin-bottom: 16px; }
+.filters label { display: flex; flex-direction: column; gap: 4px; font-size: 12px; color: var(--text-secondary); }
+select, input[type="search"], button {
+  font: inherit; color: var(--text-primary); background: var(--surface-1);
+  border: 1px solid var(--ring); border-radius: 6px; padding: 6px 10px; min-height: 34px;
+}
+input[type="search"] { width: 240px; }
+button { cursor: pointer; }
+button:hover { background: var(--wash); }
+button.link {
+  border: 0; background: none; padding: 4px 0; min-height: 0; color: var(--text-secondary); text-decoration: underline;
+}
+:focus-visible { outline: 2px solid var(--series-1); outline-offset: 2px; }
+.tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 12px; margin-bottom: 16px; }
+.tile, .card { background: var(--surface-1); border: 1px solid var(--ring); border-radius: 10px; }
+.tile { padding: 14px 16px; }
+.tile .label { font-size: 12px; color: var(--text-secondary); }
+.tile .value { font-size: 28px; font-weight: 600; margin-top: 2px; }
+.tile.hero .value { font-size: 48px; line-height: 1.05; }
+.card { padding: 16px 18px; margin-bottom: 16px; min-width: 0; }
+.card h2 { font-size: 15px; font-weight: 600; margin: 0; }
+.card-head {
+  display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 12px; flex-wrap: wrap;
+}
+.grid2 { display: grid; grid-template-columns: 1fr; gap: 16px; }
+.grid2 > .card { margin-bottom: 0; }
+.grid2 { margin-bottom: 16px; }
+@media (min-width: 960px) { .grid2 { grid-template-columns: 1fr 1fr; } }
+.legend { display: flex; gap: 14px; flex-wrap: wrap; font-size: 12px; color: var(--text-secondary); }
+.legend span { display: inline-flex; align-items: center; gap: 6px; }
+.swatch { width: 10px; height: 10px; border-radius: 2px; display: inline-block; }
+.fill-challenge { background: var(--v-challenge); }
+.fill-hold { background: var(--v-hold); }
+.fill-block { background: var(--v-block); }
+.fill-allow { background: var(--v-allow); }
+svg .v-challenge { fill: var(--v-challenge); }
+svg .v-hold { fill: var(--v-hold); }
+svg .v-block { fill: var(--v-block); }
+svg .gridline { stroke: var(--grid); stroke-width: 1; }
+svg .baseline { stroke: var(--axis); stroke-width: 1; }
+svg text { fill: var(--text-secondary); font-size: 11px; font-variant-numeric: tabular-nums; }
+svg .hit { fill: transparent; }
+svg g.col:hover .hit, svg g.col:focus .hit { fill: var(--wash); }
+svg g.col:focus { outline: none; }
+.chart { position: relative; }
+table { width: 100%; border-collapse: collapse; }
+th, td { text-align: left; padding: 7px 8px; border-bottom: 1px solid var(--grid); vertical-align: top; }
+th { font-size: 12px; font-weight: 500; color: var(--text-secondary); white-space: nowrap; }
+td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+tbody tr:last-child td { border-bottom: 0; }
+.scroll { overflow-x: auto; }
+.split { display: flex; gap: 2px; height: 8px; width: 120px; border-radius: 4px; overflow: hidden; margin-top: 6px; }
+.split span { display: block; height: 100%; }
+.rank td { border-bottom: 0; padding: 5px 8px; }
+.rank .bar-cell { width: 40%; padding-top: 9px; }
+.rank .bar { height: 12px; background: var(--series-1); border-radius: 0 4px 4px 0; min-width: 2px; }
+.rank .desc { font-size: 12px; color: var(--text-secondary); margin-top: 2px; }
+.kind {
+  font-size: 11px; color: var(--text-secondary); border: 1px solid var(--ring); border-radius: 4px; padding: 0 5px;
+  margin-right: 6px; white-space: nowrap;
+}
+.verdict { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
+tr.pick { cursor: pointer; }
+tr.pick:hover td, tr.pick:focus td { background: var(--wash); }
+tr.pick:focus { outline: none; }
+.path { word-break: break-all; }
+.empty { color: var(--text-secondary); padding: 8px 0; }
+.change { padding: 8px 0; border-bottom: 1px solid var(--grid); }
+.change:last-child { border-bottom: 0; }
+.change .what { font-weight: 500; }
+.change .diff { margin-top: 4px; font-size: 12.5px; color: var(--text-secondary); }
+.tip {
+  position: fixed; z-index: 10; pointer-events: none; background: var(--surface-1); color: var(--text-primary);
+  border: 1px solid var(--ring); border-radius: 8px; padding: 8px 10px; font-size: 12px;
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.12); min-width: 140px; display: none;
+}
+.tip .t { color: var(--text-secondary); margin-bottom: 4px; }
+.tip .row { display: flex; align-items: center; gap: 8px; }
+.tip .key { width: 12px; height: 2px; border-radius: 1px; display: inline-block; }
+.tip .row strong { font-variant-numeric: tabular-nums; }
+dialog {
+  border: 1px solid var(--ring); border-radius: 12px; padding: 0; width: min(720px, 94vw);
+  background: var(--surface-1); color: var(--text-primary);
+}
+dialog::backdrop { background: rgba(0, 0, 0, 0.35); }
+dialog .body { padding: 16px 18px; max-height: 80vh; overflow: auto; }
+dialog th { width: 160px; }
+footer { color: var(--text-secondary); font-size: 12px; margin-top: 8px; }
+</style>
+</head>
+<body>
+<div class="viz-root"><div class="page" id="page"></div><div class="tip" id="tip" role="presentation"></div></div>
+<script id="oluso-data" type="application/json">__OLUSO_DATA__</script>
+<script>
+(() => {
+  "use strict";
+  const DATA = JSON.parse(document.getElementById("oluso-data").textContent);
+  const SVG_NS = "http://www.w3.org/2000/svg";
+  const FLAGS = ["challenge", "hold", "block"];
+  const NAMES = { allow: "Allow", challenge: "Challenge", hold: "Hold", block: "Block" };
+  const HOUR = 3600e3;
+  const DAY = 24 * HOUR;
+  const SIZES = [HOUR, 3 * HOUR, 6 * HOUR, DAY, 7 * DAY];
+  const PAGE = 100;
+  const count = new Intl.NumberFormat("en-US");
+
+  const events = DATA.rows.map((row) => {
+    const event = {};
+    DATA.fields.forEach((field, at) => { event[field] = row[at]; });
+    return event;
+  });
+  const apps = DATA.apps.map((app, index) => ({ ...app, index, policy: parse(app.policy), before: parse(app.before) }));
+  const state = { app: apps.length === 1 ? "0" : "all", range: "all", route: "all", mode: "all", text: "",
+    shown: PAGE };
+  const tip = document.getElementById("tip");
+  const page = document.getElementById("page");
+  let timer = 0;
+
+  function parse(text) {
+    if (typeof text !== "string") return null;
+    try {
+      const value = JSON.parse(text);
+      return value && typeof value === "object" && !Array.isArray(value) ? value : null;
+    } catch {
+      return null;
+    }
+  }
+
+  // Building the page. Text from the logs only ever goes in as text, never as markup.
+
+  function el(tag, props, ...kids) {
+    const node = document.createElement(tag);
+    for (const [name, value] of Object.entries(props || {})) {
+      if (value === null || value === undefined || value === false) continue;
+      if (name === "class") node.className = value;
+      else if (name.startsWith("on")) node.addEventListener(name.slice(2), value);
+      else node.setAttribute(name, value === true ? "" : String(value));
+    }
+    for (const kid of kids.flat(Infinity)) {
+      if (kid === null || kid === undefined || kid === false) continue;
+      node.append(kid instanceof Node ? kid : String(kid));
+    }
+    return node;
+  }
+
+  function svg(tag, attrs, ...kids) {
+    const node = document.createElementNS(SVG_NS, tag);
+    for (const [name, value] of Object.entries(attrs || {})) {
+      if (name.startsWith("on")) node.addEventListener(name.slice(2), value);
+      else node.setAttribute(name, String(value));
+    }
+    for (const kid of kids.flat(Infinity)) if (kid) node.append(kid instanceof Node ? kid : String(kid));
+    return node;
+  }
+
+  const n = (value) => count.format(value);
+  const compact = (value) => (value >= 1e6 ? `${value / 1e6}M` : value >= 1e4 ? `${value / 1e3}K` : n(value));
+  const when = (ms) => new Date(ms).toISOString().slice(0, 16).replace("T", " ");
+  const share = (part, whole) => (whole ? `${Math.round((part / whole) * 100)}%` : "0%");
+  const list = (value) => (Array.isArray(value) ? value : []);
+  const flagged = (event) => event.verdict !== "allow";
+
+  function verdictMark(verdict) {
+    return el("span", { class: "verdict" }, el("span", { class: `swatch fill-${verdict}` }), NAMES[verdict] || verdict);
+  }
+
+  function legend() {
+    return el("div", { class: "legend" }, FLAGS.map((verdict) => el("span", {},
+      el("span", { class: `swatch fill-${verdict}` }), NAMES[verdict])));
+  }
+
+  function card(title, extra, ...body) {
+    return el("section", { class: "card" }, el("div", { class: "card-head" }, el("h2", {}, title), extra), body);
+  }
+
+  function showTip(x, y, title, rows) {
+    tip.replaceChildren(el("div", { class: "t" }, title), ...rows.map(([klass, value, label]) => el("div",
+      { class: "row" }, el("span", { class: `key ${klass}` }), el("strong", {}, value),
+      el("span", { class: "secondary" }, label))));
+    tip.style.display = "block";
+    const box = tip.getBoundingClientRect();
+    const left = Math.min(x + 14, window.innerWidth - box.width - 8);
+    const top = Math.min(y + 14, window.innerHeight - box.height - 8);
+    tip.style.left = `${Math.max(8, left)}px`;
+    tip.style.top = `${Math.max(8, top)}px`;
+  }
+
+  const hideTip = () => { tip.style.display = "none"; };
+
+  // What the filters pick
+
+  function inApp() {
+    return state.app === "all" ? events : events.filter((event) => event.app === Number(state.app));
+  }
+
+  function picked() {
+    const scope = inApp();
+    const newest = scope.length ? scope[scope.length - 1].ts : 0;
+    const from = state.range === "all" ? -Infinity : newest - Number(state.range) * DAY;
+    const text = state.text.trim().toLowerCase();
+    return scope.filter((event) => event.ts >= from
+      && (state.route === "all" || event.route === state.route)
+      && (state.mode === "all" || (state.mode === "enforced") === event.enforced)
+      && (!text || matches(event, text)));
+  }
+
+  function matches(event, text) {
+    return [event.path, event.route, event.action, event.host, event.reference, event.ip, event.verdict,
+      ...list(event.signals), ...list(event.limits), ...list(event.shadow_rules)]
+      .some((value) => typeof value === "string" && value.toLowerCase().includes(text));
+  }
+
+  function tally(items, keysOf) {
+    const counts = new Map();
+    for (const item of items) for (const key of keysOf(item)) {
+      if (key === null || key === undefined || key === "") continue;
+      counts.set(key, (counts.get(key) || 0) + 1);
+    }
+    return [...counts].sort((a, b) => b[1] - a[1] || String(a[0]).localeCompare(String(b[0])));
+  }
+
+  // Sections
+
+  function filters() {
+    const routes = [...new Set(inApp().map((event) => event.route).filter((route) => typeof route === "string"))]
+      .sort();
+    const select = (label, key, options) => el("label", {}, label, el("select", {
+      onchange: (event) => {
+        state[key] = event.target.value;
+        if (key === "app") state.route = "all";
+        state.shown = PAGE;
+        render();
+      },
+    }, options.map(([value, text]) => el("option", { value, selected: state[key] === value }, text))));
+    const search = el("input", { type: "search", placeholder: "Path, reason, or reference", value: state.text,
+      "aria-label": "Search" });
+    search.addEventListener("input", () => {
+      clearTimeout(timer);
+      timer = setTimeout(() => {
+        state.text = search.value;
+        state.shown = PAGE;
+        render(true);
+      }, 200);
+    });
+    return el("div", { class: "filters" },
+      apps.length > 1 && select("App", "app",
+        [["all", "All apps"], ...apps.map((app) => [String(app.index), app.name])]),
+      select("Time", "range",
+        [["all", "Whole log"], ["1", "Last 24 hours"], ["7", "Last 7 days"], ["30", "Last 30 days"]]),
+      select("Route", "route", [["all", "All routes"], ...routes.map((route) => [route, route])]),
+      select("Mode", "mode", [["all", "Enforced and shadow"], ["enforced", "Enforced"], ["shadow", "Shadow"]]),
+      el("label", {}, "Search", search));
+  }
+
+  function tiles(items) {
+    const hits = items.filter(flagged);
+    const by = (verdict) => hits.filter((event) => event.verdict === verdict).length;
+    const tile = (label, value, hero) => el("div", { class: hero ? "tile hero" : "tile" },
+      el("div", { class: "label" }, label), el("div", { class: "value" }, n(value)));
+    return el("div", { class: "tiles" }, tile("Flagged requests", hits.length, true),
+      tile("Challenged", by("challenge")), tile("Held", by("hold")), tile("Blocked", by("block")),
+      tile("In shadow", hits.filter((event) => !event.enforced).length));
+  }
+
+  function buckets(items) {
+    if (!items.length) return null;
+    const first = items[0].ts;
+    const last = items[items.length - 1].ts;
+    const week = SIZES[SIZES.length - 1];
+    const size = SIZES.find((step) => Math.floor(last / step) - Math.floor(first / step) < 60)
+      || Math.ceil((last - first + 1) / 58 / week) * week;
+    const start = Math.floor(first / size) * size;
+    const out = [];
+    for (let at = start; at <= last; at += size) out.push({ at, challenge: 0, hold: 0, block: 0 });
+    for (const event of items) out[Math.floor((event.ts - start) / size)][event.verdict] += 1;
+    return { size, out };
+  }
+
+  // The top of the scale: four whole, round steps that reach the tallest column.
+  function niceMax(value) {
+    const raw = Math.max(1, value / 4);
+    const power = 10 ** Math.floor(Math.log10(raw));
+    const step = [1, 1.5, 2, 2.5, 3, 4, 5, 6, 8, 10].map((m) => m * power)
+      .find((m) => m >= raw && Number.isInteger(m)) || 10 * power;
+    return step * 4;
+  }
+
+  function per(size) {
+    const names = new Map([[HOUR, "hour"], [3 * HOUR, "3 hours"], [6 * HOUR, "6 hours"], [DAY, "day"],
+      [7 * DAY, "week"]]);
+    return names.get(size) || `${n(size / (7 * DAY))} weeks`;
+  }
+
+  function timeline(items) {
+    const hits = items.filter(flagged);
+    const table = { open: false };
+    const holder = el("div", { class: "chart" });
+    const toggle = el("button", { class: "link", type: "button", onclick: () => {
+      table.open = !table.open;
+      toggle.textContent = table.open ? "Chart" : "Table";
+      draw();
+    } }, "Table");
+    const data = buckets(hits);
+    const section = card("Flagged requests over time", el("div", { class: "legend" },
+      data && el("span", {}, `Per ${per(data.size)}`), legend(), toggle), holder);
+
+    function draw() {
+      holder.replaceChildren();
+      if (!data) {
+        holder.append(el("div", { class: "empty" }, "No flagged requests"));
+        return;
+      }
+      const label = data.size >= DAY ? (ms) => when(ms).slice(0, 10) : (ms) => when(ms);
+      if (table.open) {
+        holder.append(el("div", { class: "scroll" }, el("table", {},
+          el("thead", {}, el("tr", {}, el("th", {}, "Starting (UTC)"),
+            FLAGS.map((v) => el("th", { class: "num" }, NAMES[v])), el("th", { class: "num" }, "Total"))),
+          el("tbody", {}, data.out.filter((b) => b.challenge + b.hold + b.block).map((b) => el("tr", {},
+            el("td", { class: "mono" }, label(b.at)), FLAGS.map((v) => el("td", { class: "num" }, n(b[v]))),
+            el("td", { class: "num" }, n(b.challenge + b.hold + b.block))))))));
+        return;
+      }
+      const width = Math.max(320, holder.clientWidth || 900);
+      const [left, right, top, plot, axis] = [44, 8, 8, 200, 26];
+      const height = top + plot + axis;
+      const most = Math.max(...data.out.map((b) => b.challenge + b.hold + b.block));
+      const ceiling = niceMax(most);
+      const band = (width - left - right) / data.out.length;
+      const thick = Math.max(2, Math.min(24, band * 0.62));
+      const y = (value) => top + plot - (value / ceiling) * plot;
+      const chart = svg("svg", { width, height, viewBox: `0 0 ${width} ${height}`, role: "img",
+        "aria-label": `Flagged requests per ${per(data.size)}, highest ${n(most)}` });
+      for (let i = 0; i <= 4; i++) {
+        const value = (ceiling / 4) * i;
+        chart.append(svg("line",
+          { class: i ? "gridline" : "baseline", x1: left, x2: width - right, y1: y(value), y2: y(value) }),
+          svg("text", { x: left - 6, y: y(value) + 4, "text-anchor": "end" }, compact(value)));
+      }
+      const every = Math.max(1, Math.ceil(data.out.length / 7));
+      data.out.forEach((b, i) => {
+        const x = left + band * i + (band - thick) / 2;
+        const total = b.challenge + b.hold + b.block;
+        const group = svg("g", { class: "col", tabindex: 0, role: "listitem",
+          "aria-label": `${label(b.at)} UTC: ${FLAGS.map((v) => `${n(b[v])} ${NAMES[v].toLowerCase()}`).join(", ")}` });
+        group.append(svg("rect", { class: "hit", x: left + band * i, y: top, width: band, height: plot }));
+        let base = 0;
+        const parts = ["block", "hold", "challenge"].filter((v) => b[v] > 0);
+        parts.forEach((v, at) => {
+          const top_ = at === parts.length - 1;
+          const y1 = y(base + b[v]);
+          const y0 = y(base);
+          const h = Math.max(1, y0 - y1 - (at ? 2 : 0));
+          const yTop = y1;
+          if (top_ && h > 4) {
+            const r = 4;
+            group.append(svg("path", { class: `v-${v}`,
+              d: `M${x},${yTop + h} V${yTop + r} Q${x},${yTop} ${x + r},${yTop} `
+                + `H${x + thick - r} Q${x + thick},${yTop} ${x + thick},${yTop + r} V${yTop + h} Z` }));
+          } else {
+            group.append(svg("rect", { class: `v-${v}`, x, y: yTop, width: thick, height: h }));
+          }
+          base += b[v];
+        });
+        const show = (event) => {
+          const rect = event.currentTarget.getBoundingClientRect ? event.currentTarget.getBoundingClientRect() : null;
+          const px = event.clientX || (rect ? rect.left + rect.width / 2 : 0);
+          const py = event.clientY || (rect ? rect.top : 0);
+          showTip(px, py, `${label(b.at)} UTC`, [...FLAGS].reverse().map((v) => [`fill-${v}`, n(b[v]), NAMES[v]])
+            .concat([["", n(total), "Total"]]));
+        };
+        group.addEventListener("pointermove", show);
+        group.addEventListener("focus", show);
+        group.addEventListener("pointerleave", hideTip);
+        group.addEventListener("blur", hideTip);
+        chart.append(group);
+        if (i % every === 0) {
+          chart.append(svg("text", { x: left + band * i + band / 2, y: top + plot + 17, "text-anchor": "middle" },
+            data.size >= DAY ? label(b.at).slice(5) : label(b.at).slice(5, 16)));
+        }
+      });
+      holder.append(chart);
+    }
+
+    draw();
+    holder.redraw = draw;
+    return section;
+  }
+
+  function policyFor(index) {
+    return index === null || index === undefined || !apps[index] ? null : apps[index].policy;
+  }
+
+  function routeMode(app, name) {
+    const policy = policyFor(app);
+    if (!policy) return null;
+    const route = list(policy.routes).find((r) => r && r.name === name);
+    return (route && route.mode) || policy.mode || "shadow";
+  }
+
+  function routes(items) {
+    const hits = items.filter(flagged);
+    const rows = tally(hits, (event) => [event.route]).map(([name, total]) => {
+      const mine = hits.filter((event) => event.route === name);
+      const by = Object.fromEntries(FLAGS.map((v) => [v, mine.filter((event) => event.verdict === v).length]));
+      const top = tally(mine, (event) => [...list(event.signals), ...list(event.limits)])[0];
+      const app = state.app === "all" ? null : Number(state.app);
+      const declared = app === null ? null : routeMode(app, name);
+      const shadow = mine.filter((event) => !event.enforced).length;
+      const mode = declared ? (declared === "enforce" ? "Enforce" : "Shadow")
+        : shadow === total ? "Shadow" : shadow ? "Both" : "Enforce";
+      return el("tr", {},
+        el("td", {}, el("div", { class: "mono" }, name), el("div", { class: "split", role: "img",
+          "aria-label": FLAGS.map((v) => `${n(by[v])} ${NAMES[v].toLowerCase()}`).join(", ") },
+          FLAGS.filter((v) => by[v]).map((v) => el("span", { class: `fill-${v}`, style: `flex: ${by[v]} 1 0` })))),
+        el("td", { class: "mono" }, mine[0].action || ""),
+        el("td", {}, mode),
+        el("td", { class: "num" }, n(total)),
+        FLAGS.map((v) => el("td", { class: "num" }, n(by[v]))),
+        el("td", { class: "num" }, n(shadow)),
+        el("td", { class: "mono" }, top ? top[0] : ""));
+    });
+    const body = rows.length ? el("div", { class: "scroll" }, el("table", {},
+      el("thead", {}, el("tr", {}, el("th", {}, "Route"), el("th", {}, "Action"), el("th", {}, "Mode"),
+        el("th", { class: "num" }, "Flagged"), FLAGS.map((v) => el("th", { class: "num" }, NAMES[v])),
+        el("th", { class: "num" }, "In shadow"), el("th", {}, "Top reason"))),
+      el("tbody", {}, rows))) : el("div", { class: "empty" }, "No flagged requests");
+    return card("Routes", legend(), body);
+  }
+
+  function describe(key, app) {
+    if (Object.prototype.hasOwnProperty.call(DATA.reasons, key)) return DATA.reasons[key];
+    const policies = app === null ? apps.map((a) => a.policy) : [policyFor(app)];
+    for (const policy of policies) {
+      if (!policy) continue;
+      const limits = [...list(policy.global_limits),
+        ...Object.values(policy.actions && typeof policy.actions === "object" ? policy.actions : {})
+          .flatMap((action) => list(action && action.limits))];
+      const found = limits.find((limit) => limit && limit.name === key && typeof limit.description === "string");
+      if (found) return found.description;
+    }
+    return "";
+  }
+
+  function ranked(rows, whole, open, labelOf) {
+    const most = rows.length ? rows[0][1] : 0;
+    return el("table", { class: "rank" }, el("tbody", {}, rows.slice(0, open ? rows.length : 12).map((row) => el("tr",
+      {}, el("td", {}, labelOf(row)),
+      el("td", { class: "bar-cell" },
+        el("div", { class: "bar", style: `width: ${most ? (row[1] / most) * 100 : 0}%` })),
+      el("td", { class: "num" }, n(row[1]), el("div", { class: "desc" }, share(row[1], whole)))))));
+  }
+
+  function reasons(items) {
+    const hits = items.filter(flagged);
+    const app = state.app === "all" ? null : Number(state.app);
+    const rows = tally(hits, (event) => [...new Set([...list(event.signals).map((key) => `c:${key}`),
+      ...list(event.limits).map((key) => `l:${key}`)])]);
+    const view = { open: false };
+    const holder = el("div", {});
+    const more = el("button", { class: "link", type: "button", onclick: () => { view.open = !view.open; draw(); } });
+    function draw() {
+      more.textContent = view.open ? "Show fewer" : `Show all ${n(rows.length)}`;
+      more.hidden = rows.length <= 12;
+      holder.replaceChildren(rows.length ? ranked(rows, hits.length, view.open, ([key]) => {
+        const name = key.slice(2);
+        const text = describe(name, app);
+        return [el("span", { class: "kind" }, key[0] === "l" ? "Limit" : "Check"), el("span", { class: "mono" }, name),
+          text && el("div", { class: "desc" }, text)];
+      }) : el("div", { class: "empty" }, "No flagged requests"));
+    }
+    draw();
+    return card("Reasons", more, holder);
+  }
+
+  function sources(items) {
+    const hits = items.filter(flagged);
+    const part = (title, rows, labelOf) => el("div", {}, el("h3", { class: "small secondary" }, title),
+      rows.length ? ranked(rows, hits.length, false, labelOf) : el("div", { class: "empty" }, "None"));
+    return card("Where they came from", null, el("div", { class: "grid2" },
+      part("Networks", tally(hits, (event) => [event.asn]), ([asn]) => el("span", { class: "mono" }, `AS${asn}`)),
+      part("Countries", tally(hits, (event) => [event.country]), ([code]) => el("span", { class: "mono" }, code)),
+      DATA.show_ips && part("Addresses", tally(hits, (event) => [event.ip]),
+        ([ip]) => el("span", { class: "mono" }, ip))));
+  }
+
+  function rules(items) {
+    const firing = items.filter((event) => list(event.shadow_rules).length);
+    const rows = tally(firing, (event) => [...new Set(list(event.shadow_rules))]).map(([rule, total]) => {
+      const mine = firing.filter((event) => list(event.shadow_rules).includes(rule));
+      const where = tally(mine, (event) => [event.route]).slice(0, 3).map(([route]) => route).join(", ");
+      return el("tr", {}, el("td", { class: "mono" }, rule), el("td", { class: "num" }, n(total)),
+        el("td", { class: "num" }, n(mine.filter((event) => !flagged(event)).length)),
+        el("td", { class: "mono" }, where), el("td", { class: "mono" }, when(mine[mine.length - 1].ts)));
+    });
+    return card("Rules in shadow", null, rows.length ? el("div", { class: "scroll" }, el("table", {},
+      el("thead", {}, el("tr", {}, el("th", {}, "Rule"), el("th", { class: "num" }, "Fired"),
+        el("th", { class: "num" }, "On allowed requests"), el("th", {}, "Routes"), el("th", {}, "Last fired (UTC)"))),
+      el("tbody", {}, rows))) : el("div", { class: "empty" }, "No rules in shadow fired"));
+  }
+
+  // Policy changes: what differs between the earlier policy and this one, field by field.
+
+  const short = (value) => {
+    const text = value === undefined ? "none" : JSON.stringify(value);
+    return text.length > 160 ? `${text.slice(0, 157)}...` : text;
+  };
+  const named = (items) => {
+    const out = new Map();
+    for (const item of list(items)) {
+      if (isObject(item) && typeof item.name === "string" && !out.has(item.name)) out.set(item.name, item);
+    }
+    return out;
+  };
+  const isObject = (value) => value !== null && typeof value === "object" && !Array.isArray(value);
+
+  function compare(what, before, after, out) {
+    if (JSON.stringify(before) === JSON.stringify(after)) return;
+    if (isObject(before) && isObject(after)) {
+      const keys = [...new Set([...Object.keys(before), ...Object.keys(after)])];
+      const fields = [];
+      for (const key of keys) {
+        const [a, b] = [before[key], after[key]];
+        if (JSON.stringify(a) === JSON.stringify(b)) continue;
+        if (key === "limits" && Array.isArray(a) && Array.isArray(b)) {
+          compareNamed(`${what}, limit`, a, b, out);
+        } else {
+          fields.push(`${key}: ${short(a)} to ${short(b)}`);
+        }
+      }
+      if (fields.length) out.push(["Changed", what, fields]);
+      return;
+    }
+    out.push(["Changed", what, [`${short(before)} to ${short(after)}`]]);
+  }
+
+  function compareNamed(what, before, after, out) {
+    const [a, b] = [named(before), named(after)];
+    for (const [name, item] of b) {
+      if (!a.has(name)) out.push(["Added", `${what} ${name}`, [short(item)]]);
+      else compare(`${what} ${name}`, a.get(name), item, out);
+    }
+    for (const name of a.keys()) if (!b.has(name)) out.push(["Removed", `${what} ${name}`, []]);
+  }
+
+  function changes(before, after) {
+    const out = [];
+    for (const key of ["version", "mode"]) {
+      if (before[key] !== after[key]) {
+        out.push(["Changed", key === "mode" ? "Mode" : "Version", [`${short(before[key])} to ${short(after[key])}`]]);
+      }
+    }
+    compareNamed("Route", before.routes, after.routes, out);
+    const actions = (policy) => (isObject(policy.actions) ? policy.actions : {});
+    const [a, b] = [actions(before), actions(after)];
+    for (const name of Object.keys(b)) {
+      if (!Object.prototype.hasOwnProperty.call(a, name)) out.push(["Added", `Action ${name}`, [short(b[name])]]);
+      else compare(`Action ${name}`, a[name], b[name], out);
+    }
+    for (const name of Object.keys(a)) {
+      if (!Object.prototype.hasOwnProperty.call(b, name)) out.push(["Removed", `Action ${name}`, []]);
+    }
+    compareNamed("Global limit", before.global_limits, after.global_limits, out);
+    const handled = new Set(["version", "mode", "routes", "actions", "global_limits", "description"]);
+    for (const key of [...new Set([...Object.keys(before), ...Object.keys(after)])]) {
+      if (!handled.has(key)) compare(key, before[key], after[key], out);
+    }
+    return out;
+  }
+
+  /** The paths a route takes: its path_prefix, then its path_ends, each after an ellipsis unless it's a whole path. */
+  function paths(route) {
+    const ends = list(route.path_ends).map((end) => (String(end).startsWith("/") ? String(end) : `\u2026/${end}`));
+    return [route.path_prefix, ends.join(", ")].filter(Boolean).join(" ");
+  }
+
+  function policy() {
+    if (state.app === "all") {
+      return apps.some((app) => app.policy) ? card("Policy", null, el("div", { class: "empty" }, "Pick an app")) : null;
+    }
+    const app = apps[Number(state.app)];
+    if (!app || !app.policy) return null;
+    const p = app.policy;
+    const routesTable = el("div", { class: "scroll" }, el("table", {},
+      el("thead", {}, el("tr", {}, el("th", {}, "Route"), el("th", {}, "Path"), el("th", {}, "Action"),
+        el("th", {}, "Methods"), el("th", {}, "Mode"), el("th", { class: "num" }, "Limits"))),
+      el("tbody", {}, list(p.routes).filter(isObject).map((route) => {
+        const action = isObject(p.actions) && isObject(p.actions[route.action]) ? p.actions[route.action] : null;
+        return el("tr", {}, el("td", { class: "mono" }, String(route.name ?? "")),
+          el("td", { class: "mono path" }, paths(route)),
+          el("td", { class: "mono" }, String(route.action ?? (route.decoy ? "decoy" : ""))),
+          el("td", {}, list(route.methods).join(", ") || "Any"),
+          el("td", {}, (route.mode || p.mode || "shadow") === "enforce" ? "Enforce" : "Shadow"),
+          el("td", { class: "num" }, n(action ? list(action.limits).length : 0)));
+      }))));
+    const parts = [el("div", { class: "small secondary" },
+      `Version ${String(p.version ?? "none")}, ${p.mode === "enforce" ? "enforce" : "shadow"} mode`),
+      routesTable];
+    if (app.before) {
+      const found = changes(app.before, p);
+      parts.push(el("h3", { class: "small secondary" },
+        `Changes since ${String(app.before_file || "the earlier policy")}`),
+        found.length ? el("div", {}, found.map(([kind, what, details]) => el("div", { class: "change" },
+          el("span", { class: "kind" }, kind), el("span", { class: "what" }, what),
+          details.map((line) => el("div", { class: "diff mono" }, line)))))
+          : el("div", { class: "empty" }, "No changes"),
+        found.length && app.before_file ? el("div", { class: "small secondary" },
+          `Roll back: deploy ${String(app.before_file)} again`) : null);
+    }
+    return card("Policy", app.policy_file ? el("span", { class: "small secondary mono" }, app.policy_file) : null,
+      parts);
+  }
+
+  function details(event) {
+    const rows = [["Time (UTC)", when(event.ts)], ["Verdict", NAMES[event.verdict] || event.verdict],
+      ["Mode", event.enforced ? "Enforced" : "Shadow"], ["App", apps[event.app] ? apps[event.app].name : ""],
+      ["Host", event.host], ["Method", event.method], ["Path", event.path], ["Route", event.route],
+      ["Action", event.action], ["Score", event.score], ["Checks", list(event.signals).join(", ")],
+      ["Limits", list(event.limits).join(", ")], ["Rules in shadow", list(event.shadow_rules).join(", ")],
+      ["Trust tier", event.trust], ["Network", event.asn === null || event.asn === undefined ? "" : `AS${event.asn}`],
+      ["Country", event.country], ["Address", event.ip], ["Fingerprint", event.fingerprint],
+      ["Reference", event.reference], ["Policy version", event.policy], ["Rule pack", event.rulepack]];
+    const dialog = el("dialog", { "aria-label": "Decision" }, el("div", { class: "body" },
+      el("div", { class: "card-head" }, el("h2", {}, "Decision"),
+        el("button", { type: "button", onclick: () => dialog.close() }, "Close")),
+      el("table", {}, el("tbody", {}, rows.filter(([, value]) => value !== undefined && value !== null && value !== "")
+        .map(([name, value]) => el("tr", {}, el("th", {}, name), el("td", { class: "mono path" }, String(value))))))));
+    dialog.addEventListener("close", () => dialog.remove());
+    // Inside the root, so the dialog takes its colors and type.
+    document.querySelector(".viz-root").append(dialog);
+    dialog.showModal();
+  }
+
+  function decisions(items) {
+    const newest = items.slice().reverse();
+    const rows = newest.slice(0, state.shown).map((event) => {
+      const open = () => details(event);
+      const reasons = [...list(event.signals), ...list(event.limits)];
+      return el("tr", { class: "pick", tabindex: 0, onclick: open,
+        onkeydown: (key) => { if (key.key === "Enter" || key.key === " ") { key.preventDefault(); open(); } } },
+        el("td", { class: "mono" }, when(event.ts)), el("td", {}, verdictMark(event.verdict)),
+        el("td", {}, event.enforced ? "Enforced" : "Shadow"), el("td", { class: "mono" }, event.route || ""),
+        el("td", { class: "mono" }, event.method || ""), el("td", { class: "mono path" }, event.path || ""),
+        el("td", { class: "mono" },
+          reasons.slice(0, 3).join(", ") + (reasons.length > 3 ? ` +${reasons.length - 3}` : "")),
+        el("td", { class: "num" }, event.score === null || event.score === undefined ? "" : n(event.score)));
+    });
+    const more = newest.length > state.shown ? el("button", { type: "button", onclick: () => {
+      state.shown += PAGE;
+      render(true);
+    } }, `Show ${n(Math.min(PAGE, newest.length - state.shown))} more`) : null;
+    return card("Decisions", el("span", { class: "small secondary" }, `${n(newest.length)}, newest first`),
+      rows.length ? el("div", { class: "scroll" }, el("table", {},
+        el("thead", {}, el("tr", {}, el("th", {}, "Time (UTC)"), el("th", {}, "Verdict"), el("th", {}, "Mode"),
+          el("th", {}, "Route"), el("th", {}, "Method"), el("th", {}, "Path"), el("th", {}, "Reasons"),
+          el("th", { class: "num" }, "Score"))),
+        el("tbody", {}, rows))) : el("div", { class: "empty" }, "No decisions"), more);
+  }
+
+  function header(items) {
+    const span = items.length ? `${when(items[0].ts)} to ${when(items[items.length - 1].ts)} UTC` : "";
+    const names = state.app === "all" ? apps.map((app) => app.name).join(", ") : apps[Number(state.app)].name;
+    return el("header", { class: "top" }, el("h1", {}, "Oluso"), el("span", { class: "secondary" }, names),
+      el("span", { class: "secondary small" }, span));
+  }
+
+  function footer() {
+    const kept = events.length;
+    const lines = [`oluso-shield dashboard ${DATA.version}`];
+    lines.push(kept < DATA.found ? `Newest ${n(kept)} of ${n(DATA.found)} decisions` : `${n(kept)} decisions`);
+    const long = apps.reduce((sum, app) => sum + app.too_long, 0);
+    if (long) lines.push(`${n(long)} lines too long to read`);
+    return el("footer", {}, lines.join(" · "));
+  }
+
+  function render(keepFocus) {
+    const active = keepFocus ? document.activeElement : null;
+    const searchHad = active && active.type === "search";
+    const items = picked();
+    hideTip();
+    page.replaceChildren(...[header(items), filters(), tiles(items), timeline(items), routes(items),
+      el("div", { class: "grid2" }, reasons(items), sources(items)), rules(items), policy(), decisions(items), footer()]
+      .filter(Boolean));
+    if (searchHad) {
+      const search = page.querySelector("input[type=search]");
+      search.focus();
+      search.setSelectionRange(search.value.length, search.value.length);
+    }
+  }
+
+  let resize = 0;
+  window.addEventListener("resize", () => {
+    clearTimeout(resize);
+    resize = setTimeout(() => page.querySelectorAll(".chart").forEach((chart) => chart.redraw && chart.redraw()), 150);
+  });
+  render();
+})();
+</script>
+</body>
+</html>

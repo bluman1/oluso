@@ -1,0 +1,1 @@
+{"name": "svc", "type": "module", "dependencies": {"fastify": "^5.0.0", "@fastify/session": "^11.0.0"}}

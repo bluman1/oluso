@@ -12,15 +12,17 @@ import { NO_RULES, RuleError, resolveRules } from "./rules.js";
 import { sha256Hex } from "./sha256.js";
 
 const LIST_FIELDS = [
-  "oob_domains", "scanner_paths", "bad_user_agents", "bad_user_agent_markers", "automation_markers",
-  "tool_user_agent_prefixes", "disposable_email_domains", "tor_exit_ips", "internal_hostnames",
-  "internal_host_suffixes", "wildcard_dns_suffixes", "open_redirectors", "injection_markers", "header_markers"];
+  "oob_domains", "scanner_paths", "bad_user_agents", "bad_user_agent_markers", "scanner_user_agent_markers",
+  "automation_markers", "tool_user_agent_prefixes", "disposable_email_domains", "tor_exit_ips", "internal_hostnames",
+  "internal_host_suffixes", "wildcard_dns_suffixes", "open_redirectors", "injection_markers", "header_markers",
+  "tool_headers"];
 const KNOWN = new Set([...LIST_FIELDS, "name", "version", "description", "min_browser_versions", "datacenter_asns",
-  "blocked_networks", "extends", "verified_crawlers", "rules", "upstream", "overrides"]);
+  "blocked_networks", "extends", "remove", "verified_crawlers", "rules", "upstream", "overrides"]);
 const MAX_EXTENDS = 4;
 const SHIPPED = /^oluso:([a-z0-9_-]+(?:\/[a-z0-9_-]+)?)$/; // oluso:default, oluso:incidents/2026-12
 const DATE = /^\p{Nd}{4}-\p{Nd}{2}-\p{Nd}{2}$/u;
 const CRAWLER_NAME = /^[a-z0-9][a-z0-9._-]{0,39}$/;
+const HEADER_NAME = /^[a-z0-9!#$%&'*+.^_`|~-]+$/;
 const CRAWLER_KEYS = ["name", "markers", "networks", "source", "published", "checked"];
 const STALE_CRAWLER_LIST_DAYS = 90;
 const MAX_CRAWLERS = 50;
@@ -111,7 +113,7 @@ function plainAddress(ip) {
 }
 
 export class Rulepack {
-  constructor(fields) { Object.assign(this, { ruleset: NO_RULES, sources: [] }, fields); }
+  constructor(fields) { Object.assign(this, { ruleset: NO_RULES, sources: [], unmatched_removals: [] }, fields); }
 
   /** The custom rules that run, shadow rules included. */
   get rules() { return this.ruleset.active; }
@@ -131,11 +133,13 @@ export class Rulepack {
   /** Things that load but need attention. now is a Unix time. */
   warnings(now = Date.now() / 1000) {
     const cutoff = day(now - STALE_CRAWLER_LIST_DAYS * 86400);
-    return this.verified_crawlers.filter((c) => !c.checked || c.checked < cutoff).map((c) => {
+    const crawlers = this.verified_crawlers.filter((c) => !c.checked || c.checked < cutoff).map((c) => {
       const when = c.checked ? `last checked ${c.checked}` : "never checked";
       return `verified_crawlers ${c.name}: the network list was ${when}; a crawler on a newer range meets the browser `
         + "checks. Run scripts/update_crawlers.py";
     });
+    return [...crawlers, ...this.unmatched_removals.map(([key, entry]) =>
+      `remove: no pack this one extends lists ${repr(entry)} in ${key}, so nothing was removed`)];
   }
 
   /** The blocked network that contains ip, skipping blocks that have expired by now (a Unix time), or null. */
@@ -149,10 +153,38 @@ export class Rulepack {
   }
 }
 
-function strings(data, key, lower = true) {
+function strings(data, key, lower = true, where = "") {
   const value = get(data, key, []);
-  if (!Array.isArray(value) || !value.every((v) => typeof v === "string")) refuse(`${key} must be a list of strings`);
-  return value.map(strip).filter(Boolean).map((v) => (lower ? v.toLowerCase() : v));
+  if (!Array.isArray(value) || !value.every((v) => typeof v === "string")) {
+    refuse(`${where}${key} must be a list of strings`);
+  }
+  return value.filter((v) => strip(v)).map((v) => asRead(v, lower));
+}
+
+/** A list's entry as the checks compare it. One that isn't text stays as it is, to be refused later. */
+function asRead(value, lower = true) {
+  if (typeof value !== "string") return value;
+  return lower ? strip(value).toLowerCase() : strip(value);
+}
+
+/** Each entry as a header's name and the text its value holds: x-example-scan-id, or trace-test: example. */
+function toolHeaders(entries) {
+  return entries.map((entry) => {
+    const colon = entry.indexOf(":"), name = colon < 0 ? entry : entry.slice(0, colon);
+    if (!HEADER_NAME.test(name)) {
+      refuse(`tool_headers: ${repr(entry)} isn't a header name, or a name, a colon, and a value`);
+    }
+    return [name, colon < 0 ? "" : strip(entry.slice(colon + 1))];
+  });
+}
+
+/** What a pack's remove leaves out of the packs it extends: entries by list, written as they load. */
+function removals(data) {
+  const raw = get(data, "remove", {});
+  if (!isDict(raw)) refuse("remove must map a list, such as scanner_paths, to the entries to leave out");
+  const unknown = sortedText(keysOf(raw).filter((key) => !LIST_FIELDS.includes(key)));
+  if (unknown.length) refuse(`remove: unknown list: ${unknown.join(", ")}`);
+  return keysOf(raw).map((key) => [key, strings(raw, key, key !== "bad_user_agents", "remove: ")]);
 }
 
 function oobPattern(domains) {
@@ -162,12 +194,20 @@ function oobPattern(domains) {
   return regex(`(?<![a-z0-9-])(?:${longest})(?![a-z0-9-]|\\.[a-z0-9])`);
 }
 
-/** The overlay's entries added to its base's. Lists keep the base's order, then the overlay's new entries; maps take
- * the overlay's value for a key both name; name, version, and description come from the overlay. */
-function merge(base, overlay) {
+/** The overlay's entries added to its base's. Lists keep the base's order, without the entries the overlay removes,
+ * then the overlay's new entries; maps take the overlay's value for a key both name; name, version, and description
+ * come from the overlay. unmatched collects each entry the overlay removes that its base doesn't have. */
+function merge(given, overlay, unmatched) {
+  const base = dict(Object.entries(given));
+  for (const [key, gone] of removals(overlay)) {
+    const old = get(base, key);
+    const read = Array.isArray(old) ? old.map((v) => asRead(v, key !== "bad_user_agents")) : [];
+    if (Array.isArray(old)) base[key] = old.filter((_, i) => !gone.includes(read[i]));
+    unmatched.push(...gone.filter((entry) => !read.includes(entry)).map((entry) => [key, entry]));
+  }
   const merged = dict(Object.entries(base));
   for (const key of keysOf(overlay)) {
-    if (key === "extends") continue;
+    if (key === "extends" || key === "remove") continue;
     const old = get(base, key), value = overlay[key];
     if (Array.isArray(old) && Array.isArray(value)) {
       const seen = new Set(old.map((v) => dumpJson(v, { sort: true })));
@@ -179,11 +219,16 @@ function merge(base, overlay) {
 }
 
 /** data with the packs it extends merged in. extends is oluso:<name>, for a pack that ships with Oluso. layers collects
- * each pack as written, outermost first, and whether it ships with Oluso. */
-function resolvePack(data, shipped, chain, layers) {
+ * each pack as written, outermost first, and whether it ships with Oluso. unmatched is merge's. */
+function resolvePack(data, shipped, chain, layers, unmatched) {
   layers.push([shipped, data]);
   const extended = get(data, "extends", null);
-  if (extended === null) return data;
+  if (extended === null) {
+    if (has(data, "remove")) {
+      refuse("remove leaves entries out of the pack this one extends, and this one extends none");
+    }
+    return data;
+  }
   if (typeof extended !== "string" || !strip(extended)) {
     refuse("extends must be the path of another rule pack, or oluso:default");
   }
@@ -200,14 +245,14 @@ function resolvePack(data, shipped, chain, layers) {
     refuse(`extends goes in a circle or more than ${MAX_EXTENDS} packs deep: ${source}`);
   }
   chain.push(source);
-  return merge(resolvePack(base, true, chain, layers), data);
+  return merge(resolvePack(base, true, chain, layers, unmatched), data, unmatched);
 }
 
 function shippedPack(name) { return Object.hasOwn(PACKS, name) ? toPlain(parseJson(PACKS[name])) : null; }
 
 /** Load and check a rule pack: an object, its JSON as text, or the name of one that ships with Oluso, such as
- * oluso:default, which is also what you get with no source. A pack that names another in extends adds to it. There's no
- * file system at the edge, so a file is the caller's to read. */
+ * oluso:default, which is also what you get with no source. A pack that names another in extends adds to it, and leaves
+ * out what it lists in remove. There's no file system at the edge, so a file is the caller's to read. */
 export function loadRulepack(source = null) {
   const name = source === null ? "default" : typeof source === "string" ? SHIPPED.exec(strip(source))?.[1] : null;
   if (name) {
@@ -228,13 +273,13 @@ export function loadRulepack(source = null) {
 
 /** Check a rule pack that's already parsed. shipped is its name when it's one that ships with Oluso. */
 function parseRulepack(given, shipped = "") {
-  const chain = shipped ? [shipped] : [], layers = [];
+  const chain = shipped ? [shipped] : [], layers = [], unmatched = [];
   const checkFields = (data) => {
     const unknown = sortedText(keysOf(data).filter((key) => !KNOWN.has(key)));
     if (unknown.length) refuse(`unknown field: ${unknown.join(", ")}`);
   };
   checkFields(given);
-  let data = resolvePack(given, Boolean(shipped), chain, layers);
+  let data = resolvePack(given, Boolean(shipped), chain, layers, unmatched);
   checkFields(data);
   for (const key of ["name", "version"]) {
     if (typeof get(data, key) !== "string" || !strip(data[key])) refuse(`${key} is required`);
@@ -289,9 +334,11 @@ function parseRulepack(given, shipped = "") {
     blocked_networks: blocked,
     tor_exit_ips: new Set(lists.tor_exit_ips),
     internal_hostnames: new Set(lists.internal_hostnames),
+    tool_headers: toolHeaders(lists.tool_headers),
     verified_crawlers: readCrawlers(get(data, "verified_crawlers", [])),
     sources: [...chain].reverse(), // the packs this one was read from
     ruleset,
+    unmatched_removals: unmatched,
   });
 }
 

@@ -36,7 +36,8 @@ class Site:
 
     def visit(self, path, method="POST", ip="203.0.113.10", session="s1", ua=CHROME_159, platform='"Windows"',
               status=200, outcome=None, target=None, keys=None, learned=None, query=""):
-        headers = chrome_headers(ua, platform=platform, **({"Cookie": f"sessionid={session}"} if session else {}))
+        cookie = self.policy.session_keys[0].replace("*", "0a1b2c3d")
+        headers = chrome_headers(ua, platform=platform, **({"Cookie": f"{cookie}={session}"} if session else {}))
         r = req(path, method, headers=headers, ip=ip, query=query)
         d = self.engine.decide(r, target=target, keys=keys)
         self.engine.record_outcome(r, d, status, outcome, keys=learned)
@@ -121,6 +122,35 @@ class OrdinaryCustomerTests(unittest.TestCase):
         steps += [dict(path="/comments"), dict(path="/comments"), dict(path="/subscribe")]
         self.check(site, steps)
 
+    WORDPRESS = [dict(path="/wp-login.php", method="GET"),
+                 dict(path="/wp-login.php", outcome="failure", target="ada"),
+                 dict(path="/wp-login.php", status=302, target="ada"),
+                 dict(path="/wp-login.php", query="action=lostpassword", status=302, target="ada"),
+                 dict(path="/wp-login.php", query="action=register", status=302, target="grace"),
+                 dict(path="/wp-comments-post.php", status=302),
+                 dict(path="/wp-content/uploads/2026/12/menu.pdf", method="GET")]
+    WORDPRESS += [dict(path=f"/2026/12/story-{i}/", method="GET") for i in range(20)]
+    WORDPRESS += [dict(path="/wp-admin/admin-ajax.php") for _ in range(60)]
+    WORDPRESS += [dict(path="/wp-json/oembed/1.0/embed", method="GET") for _ in range(20)]
+
+    def test_wordpress(self):
+        self.check(Site("wordpress"), self.WORDPRESS)
+
+    def test_woocommerce(self):
+        self.check(Site("woocommerce"), self.WORDPRESS + [
+            dict(path="/my-account/", status=302, target="ada"),
+            dict(path="/product/blue-shirt/", method="GET"),
+            dict(path="/", query="wc-ajax=add_to_cart"),
+            dict(path="/", query="wc-ajax=update_order_review"),
+            dict(path="/", query="wc-ajax=checkout", outcome="card_declined"),
+            dict(path="/", query="wc-ajax=checkout"),
+            dict(path="/wp-json/wc/store/v1/checkout", method="GET"),
+            dict(path="/wp-json/wc/store/v1/checkout", status=402, outcome="card_declined"),
+            dict(path="/wp-json/wc/store/v1/checkout"),
+            dict(path="/my-account/edit-address/billing/", status=302),
+            dict(path="/my-account/add-payment-method/", status=302)]
+            + [dict(path="/wp-json/wc/store/v1/batch", status=207) for _ in range(30)])
+
 
 class AutomatedThreatTests(unittest.TestCase):
     def test_oat_001_carding(self):
@@ -164,14 +194,37 @@ class AutomatedThreatTests(unittest.TestCase):
 
     def test_oat_007_credential_cracking(self):
         site = Site("basic")
-        for _ in range(10):
+        for _ in range(10):  # a try every 3 seconds: under the pace limits
             site.visit("/login", status=401, target="ada@example.com")
+            site.clock.now += 3
         self.assertIn("login-ip-failures", site.visit("/login", target="ada@example.com").limits)
+
+    def test_oat_007_a_script_that_signs_in_every_second_is_stopped_at_the_fifth_try(self):
+        site = Site("basic")
+        for i in range(40):
+            d = site.visit("/login", status=401, target="ada@example.com")
+            self.assertEqual(stopped(d), i >= 4, i)
+            form = site.visit("/login", "GET")  # the form it loads between tries, which carries the same session
+            self.assertEqual(stopped(form), i >= 4, i)
+            site.clock.now += 1.1
+        self.assertIn("login-session-pace", d.limits)
+        site.clock.now += 500
+        self.assertTrue(stopped(site.visit("/", "GET", ip="198.51.100.77")))  # the session is flagged, wherever it goes
+
+    def test_oat_007_a_script_without_cookies_is_stopped_at_the_sixth_try(self):
+        site = Site("basic")
+        for i in range(20):
+            d = site.visit("/login", session=None, status=401)
+            self.assertEqual(d.limits, ["login-ip-pace"] if i >= 5 else [], i)
+            site.clock.now += 1.1
+        site.clock.now += 11  # no flag: once the tries stop, the address is clear
+        self.assertFalse(stopped(site.visit("/login", session=None)))
 
     def test_oat_008_credential_stuffing_from_one_address(self):
         site = Site("basic")
-        for i in range(10):
+        for i in range(10):  # a try every 3 seconds: under the pace limits
             site.visit("/login", session=f"s{i}", status=401, target=f"user{i}@example.com")
+            site.clock.now += 3
         self.assertIn("login-accounts-per-ip", site.visit("/login", session="s99", target="new@example.com").limits)
 
     def test_oat_008_credential_stuffing_over_proxies(self):

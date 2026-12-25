@@ -1,6 +1,6 @@
 {"format":1,"group":"tests-rule-layers",
 "shared":[
-[{"policy":{"version":"1"},"rulepack":{"name":"x","version":"1","extends":"oluso:community"},"store":0,"labels":{"policy":"1","rulepack":"x@1","rulepack_digest":"b3fc60fe1dd13bdc248ee885bf8a53f5350813b972d567e78bc0eeab8425dcb0"}}],
+[{"policy":{"version":"1"},"rulepack":{"name":"x","version":"1","extends":"oluso:community"},"store":0,"labels":{"policy":"1","rulepack":"x@1","rulepack_digest":"1f87e776ab12b052338c1fa098cda3a4301bb6440563e45c5d2437b96640f5ca"}}],
 "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/159.0.0.0 Safari/537.36",
 "application/json, text/plain, */*",
 "gzip, deflate, br, zstd",

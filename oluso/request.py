@@ -47,15 +47,20 @@ _ABSOLUTE = re.compile(r"[A-Za-z][A-Za-z0-9+.-]*://")
 _SLASHES = re.compile(r"/{2,}")
 
 
-def _decoded_segments(path: str) -> List[str]:
-    """The path's segments as a lenient server reads them, before dot segments are resolved."""
+def decoded_path(path: str) -> str:
+    """The path decoded until it stops changing, up to three times (see canonical_path)."""
     path = path or ""
     for _ in range(3):
         decoded = unquote(path)
         if decoded == path:
             break
         path = decoded
-    return [segment.split(";", 1)[0] for segment in path.replace("\\", "/").lower().split("/")]
+    return path
+
+
+def _decoded_segments(path: str) -> List[str]:
+    """The path's segments as a lenient server reads them, before dot segments are resolved."""
+    return [segment.split(";", 1)[0] for segment in decoded_path(path).replace("\\", "/").lower().split("/")]
 
 
 def has_dot_segments(path: str) -> bool:
@@ -242,3 +247,10 @@ class Request:
         """The query and body as the app would parse them. See oluso.body."""
         from .body import parse
         return parse(self)
+
+    @cached_property
+    def every_name(self) -> str:
+        """Every field name in the query and body, however padded, with a [ between names. See oluso.body."""
+        from .body import every_name
+        whole = self.parsed.complete and "\0" not in self.body
+        return "[".join(self.parsed.names) if whole else every_name(self)

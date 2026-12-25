@@ -13,14 +13,25 @@ and Cloudflare Durable Objects.
 
 ## Install
 
-Copy or check out this directory, then install it by path:
-
 ```sh
+git clone https://github.com/bluman1/oluso
 npm install ./oluso/clients/js
 ```
 
-Install it this way only. The name `oluso` on the npm registry belongs to an unrelated package, so `npm install oluso`
-installs someone else's code.
+The package is `oluso-shield`. The name `oluso` on the npm registry belongs to an unrelated package, so
+`npm install oluso` installs someone else's code. The `npx oluso-shield` commands below run the copy installed here.
+
+To write a starter policy from the app's routes, run `npx oluso-shield init` in the app's folder. It writes
+`oluso-policy.json` in shadow mode and lists each route it found. Step 3 of the
+[main README](../../README.md#3-write-the-policy) covers it.
+
+To see what Oluso decided, save the app's log and run `npx oluso-shield dashboard app.log`. It writes one HTML page
+from the events in the log. [The dashboard](../../docs/dashboard.md) describes it.
+
+To hear about a burst of blocks while the policy is in shadow mode, schedule `npx oluso-shield alert app.log --since
+15m`, which exits with 3 when the blocks reach `--min`. `npx oluso-shield blocklist app.log --format cloudflare` lists
+the networks Oluso blocked most, for an edge firewall. [Alerts and blocklists](../../docs/alerts-and-blocklists.md)
+covers both.
 
 To run the engine in the app, make a `Runtime` and pass it to the adapter as `runtime`.
 [Platforms](docs/platforms.md) starts there. The examples below use a sidecar instead.
@@ -33,7 +44,7 @@ environment.
 
 ```js
 import express from "express";
-import oluso from "oluso/express";
+import oluso from "oluso-shield/express";
 
 const app = express();
 app.set("trust proxy", "loopback");       // the proxies in front of the app
@@ -59,7 +70,7 @@ the parsed JSON. Any other parsed body counts as unread.
 
 ```js
 import Fastify from "fastify";
-import oluso from "oluso/fastify";
+import oluso from "oluso-shield/fastify";
 
 const fastify = Fastify({ trustProxy: "127.0.0.1" });
 await fastify.register(oluso, { timeout: 200 });
@@ -83,7 +94,7 @@ handler, and also reports how the request went.
 ```js
 // proxy.js
 import { NextResponse } from "next/server";
-import { forwardedFor, olusoProxy } from "oluso/next";
+import { forwardedFor, olusoProxy } from "oluso-shield/next";
 
 const oluso = olusoProxy({ clientIp: forwardedFor(1) });
 const COUNTED = ["/api/login"]; // the routes wrapped in olusoRoute, which check themselves
@@ -99,7 +110,7 @@ export const config = { matcher: ["/.oluso/challenge", "/((?!_next/static|_next/
 ```js
 // app/api/login/route.js
 import { after } from "next/server";
-import { forwardedFor, olusoRoute } from "oluso/next";
+import { forwardedFor, olusoRoute } from "oluso-shield/next";
 
 const guard = olusoRoute({ clientIp: forwardedFor(1), after });
 
@@ -130,7 +141,7 @@ an address it can reach, and use a token.
 
 ```js
 import http from "node:http";
-import { withOluso } from "oluso/http";
+import { withOluso } from "oluso-shield/http";
 
 const listener = (req, res) => { res.end("Hello"); };
 http.createServer(withOluso(listener, { clientIp: (req) => req.socket.remoteAddress })).listen(8000);
@@ -145,7 +156,7 @@ Every adapter takes the same options. A misspelled one throws at startup.
 
 | Option | Default | What it does |
 |---|---|---|
-| `runtime` | none | A `Runtime` from `oluso/engine`, run in this process in place of a sidecar. `url`, `token`, and `timeout` then do nothing, and `failOpen` and `outcomeHeader` come from the runtime. |
+| `runtime` | none | A `Runtime` from `oluso-shield/engine`, run in this process in place of a sidecar. `url`, `token`, and `timeout` then do nothing, and `failOpen` and `outcomeHeader` come from the runtime. |
 | `url` | `http://127.0.0.1:9180` | The sidecar's address. |
 | `token` | `OLUSO_API_TOKEN` | The bearer token the sidecar expects. |
 | `timeout` | `300` | Milliseconds to wait for a check. A `POST` to `/.oluso/challenge` gets at least 15 seconds, since the sidecar may ask a [challenge provider](../../docs/adapters.md#challenge-providers) about it. |
@@ -209,7 +220,7 @@ the check failed. In shadow mode, `verdict` says what would have happened, and t
 `Oluso` is the client the adapters use. Its `check` and `record` never throw.
 
 ```js
-import { Oluso } from "oluso";
+import { Oluso } from "oluso-shield";
 
 const oluso = new Oluso();
 const decision = await oluso.check({
@@ -240,12 +251,12 @@ at most once every ten seconds, and holds nothing from the request.
 
 ## Run the engine without a sidecar
 
-`oluso/engine` is the Python engine in JavaScript. With the same policy, rule pack, and store, it gives the same
+`oluso-shield/engine` is the Python engine in JavaScript. With the same policy, rule pack, and store, it gives the same
 verdicts, keeps the same counters, and accepts the same challenge tokens and passes. The adapters take a `Runtime` as
 `runtime`, as [Platforms](docs/platforms.md) shows. To call it yourself:
 
 ```js
-import { Runtime } from "oluso/engine";
+import { Runtime } from "oluso-shield/engine";
 import policy from "./policy.json" with { type: "json" };
 
 const runtime = new Runtime({ POLICY: policy, TARGET_SALT: process.env.OLUSO_TARGET_SALT });
@@ -277,7 +288,7 @@ The settings have the same names as the Python adapters' [settings](../../docs/a
 |---|---|
 | `POLICY`, `RULEPACK` | The object or its JSON, not a path, because the engine can't read files. `RULEPACK` also takes the name of a pack that ships with Oluso, such as `oluso:default`. |
 | `STORE` | A store object. Without one, counters are in memory. |
-| `TRUST_PROVIDER`, `KEY_PROVIDER` | Functions that take the `Request`. They can return a promise. In a client's `runtime`, they get the request the adapter got: the standard `Request` in `oluso/fetch`, `oluso/next`, and `oluso/cloudflare`, and the framework's request in Express, Fastify, and `node:http`. |
+| `TRUST_PROVIDER`, `KEY_PROVIDER` | Functions that take the `Request`. They can return a promise. In a client's `runtime`, they get the request the adapter got: the standard `Request` in `oluso-shield/fetch`, `oluso-shield/next`, and `oluso-shield/cloudflare`, and the framework's request in Express, Fastify, and `node:http`. |
 | `CHALLENGE_PROVIDERS` | Classes or instances that extend `Provider`. |
 | `REDIS_URL`, `REDIS_TIMEOUT`, `CHECK_EVERY` | Accepted, and do nothing. To change a policy while the app runs, call `runtime.engine.swap({ policy })`. |
 
@@ -286,7 +297,7 @@ and `loadRulepack` directly.
 
 ### Stores
 
-A store keeps the counters. `MemoryStore`, from `oluso/stores/memory`, counts in one process or isolate. An edge
+A store keeps the counters. `MemoryStore`, from `oluso-shield/stores/memory`, counts in one process or isolate. An edge
 platform runs many of them, so limits need a store they share. Pass one as
 `new Runtime(settings, { store })`.
 
@@ -304,7 +315,8 @@ Unix time in seconds. It returns one result for each operation. Windows and life
 | `["reason", key]` | Reads a flag. | Its reason, or `null`. |
 
 A hit exactly as old as the window is outside it. `run` throws when the store fails. With `FAIL_OPEN` on, the request
-then goes through, and after three failures in ten seconds Oluso leaves the store alone for five.
+then goes through, and after three failed checks in ten seconds Oluso leaves the store alone for five. A failed
+record doesn't count toward the three. With `FAIL_OPEN` off, every request tries the store.
 
 Each call to `run` is a round trip, so the engine makes few of them:
 
@@ -327,8 +339,9 @@ Each call to `run` is a round trip, so the engine makes few of them:
 
 ### Rule packs
 
-`rulepacks/` and `src/engine/rulepacks.js` are copies of `oluso/rulepacks/`. After you change a pack there, run
-`node scripts/sync-rulepacks.js`. A test fails when the copies differ.
+`rulepacks/` and `src/engine/rulepacks.js` are copies of `oluso/rulepacks/`, and `LICENSE` and `NOTICE` are copies of
+the repository's. After you change a pack or a notice there, run `node scripts/sync-rulepacks.js`. A test fails when the
+copies differ.
 
 ## Run the tests
 
