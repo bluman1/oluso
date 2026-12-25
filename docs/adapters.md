@@ -46,7 +46,7 @@ Every adapter takes the same dictionary. Only `POLICY` is required.
 | `RETRY_AFTER` | `120` | Seconds a client is told to wait after a challenge it can't pass. |
 | `CHECK_EVERY` | `30` | Seconds between checks for a changed policy or rule pack. |
 | `LOG_EVENTS` | `True` | Log every verdict other than `allow` as one line of JSON. |
-| `FAIL_OPEN` | `True` | Let requests through when Oluso itself fails. |
+| `FAIL_OPEN` | `True` | Let requests through when Oluso itself fails, unless what they carry earns a block. |
 
 A misspelled setting name stops the app at startup, so a typo can't switch a setting off. Header names can be
 written as HTTP headers (`CF-Connecting-IP`) or the way Django and WSGI write them (`HTTP_CF_CONNECTING_IP`).
@@ -66,9 +66,12 @@ If only your proxy connects to that socket, set `TRUST_SOCKET_PEER` to `True` so
 `memory` keeps counters in the process. That suits one process; with several workers, each counts on its own and
 a sender gets several times the limit, so Oluso logs a warning when `STORE` is unset. `sqlite:///path` shares
 counters between the processes of one host through a file, which suits up to a few hundred requests a second.
-`redis://` shares them across hosts. When the store fails, Oluso logs it and lets that request through. After
-three failed checks within ten seconds it lets requests through for five seconds before it tries the store again, so
-a dead store doesn't add its timeout to every request. A failure while recording an outcome is logged and doesn't
+`redis://` shares them across hosts. When the store fails, Oluso logs it and judges that request on what it
+carries alone: a request that earns a block on its headers, path, and body is blocked, and any other request goes
+through. Nothing a store holds can lift a block, so this blocks nothing a working store would let through, and
+slowing the store down never opens what a request's own content closes. After three failed checks within ten seconds
+Oluso judges requests that way for five seconds before it tries the store again, so a dead store doesn't add its
+timeout to every request. A failure while recording an outcome is logged and doesn't
 count toward the three. A request that breaks a check passes on its own and never starts that rest, so a crafted
 request can't switch Oluso off for everyone. Set `FAIL_OPEN` to `False` to stop requests instead; every request then
 tries the store, and none is let through.

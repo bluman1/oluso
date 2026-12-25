@@ -239,6 +239,10 @@ def _cookie_name(name: str) -> str:
     return name.lower().translate(_PHP_UNDERSCORES)
 
 
+# The note on a decision made while the store couldn't answer (see Engine.decide_alone).
+ALONE_NOTE = "the store didn't answer, so Oluso judged the request on what it carries alone"
+
+
 class Engine:
     def __init__(self, policy: Policy, rulepack: Rulepack, store=None, sink: Optional[Callable[[dict], None]] = None,
                  clock: Callable[[], float] = time.time, target_salt: bytes = b"",
@@ -576,6 +580,26 @@ class Engine:
         if len(made) > 1:
             decision.notes.append(f"X-HTTP-Method-Override: {req.method_override}, also judged on {made[1].route}")
         if self.sink is not None and (decision.verdict != "allow" or decision.shadow_rules):
+            self.sink(decision.event(req))
+        return decision
+
+    def decide_alone(self, req: Request, action: Optional[str] = None, target: Optional[str] = None,
+                     account: Optional[Account] = None, keys: Optional[Mapping[str, str]] = None,
+                     not_actions: Tuple[str, ...] = ()) -> Optional[Decision]:
+        """What the request says on its own, for when the store can't answer: a block when what it carries is enough
+        for one, and otherwise None. It never touches the store.
+
+        The request is judged as decide() would judge it on an empty store, and the decision is kept only when it's a
+        block that no limit made. What a store holds only adds flags, strikes, and counts, and none of those lifts a
+        block, so this blocks nothing a working store would let through. A challenge goes through instead, since only
+        the store knows how often a pass was used."""
+        empty = Engine(self.policy, self.rulepack, MemoryStore(), clock=self.clock, target_salt=self.target_salt)
+        decision = empty.decide(req, action=action, target=target, account=account, keys=keys,
+                                not_actions=not_actions)
+        if decision.verdict != "block" or decision.limits:
+            return None
+        decision.notes.append(ALONE_NOTE)
+        if self.sink is not None:
             self.sink(decision.event(req))
         return decision
 

@@ -397,28 +397,43 @@ class Runtime:
         """The decision, or None when Oluso failed and FAIL_OPEN lets the request through.
 
         A request that breaks a check passes on its own. Only a store that keeps failing makes Oluso rest for a
-        few seconds, so a crafted request can't switch it off for everyone."""
+        few seconds, so a crafted request can't switch it off for everyone. While the store can't answer, Oluso still
+        judges what each request carries (see Engine.decide_alone): one that earns a block on that alone is blocked,
+        and every other request goes through. So slowing the store down opens nothing a request's own content
+        closes."""
         now = self.clock()
+        barred = {"not_actions": tuple(not_actions)} if not_actions else {}  # an engine of the app's may not take it
+        asked = dict(action=action, target=clean_text(target), account=account, keys=_clean_keys(keys), **barred)
         if self.conf["FAIL_OPEN"] and now < self._down_until:
-            return None
+            return self._alone(req, asked)
         try:
             self.watcher.maybe_reload()
-            barred = {"not_actions": tuple(not_actions)} if not_actions else {}  # an engine of the app's may not take it
-            return self.engine.decide(req, action=action, target=clean_text(target), account=account,
-                                      keys=_clean_keys(keys), **barred)
+            return self.engine.decide(req, **asked)
         except StoreUnavailable:
             if not self.conf["FAIL_OPEN"]:
                 raise
             self._failures = [t for t in self._failures if t > now - FAILURE_WINDOW] + [now]
             if len(self._failures) >= FAILURES_TO_REST:
                 self._failures, self._down_until = [], now + DOWN_FOR
-                log.exception("oluso: the store keeps failing; letting requests through for %s seconds", DOWN_FOR)
+                log.exception("oluso: the store keeps failing; judging requests on what they carry alone for %g "
+                              "seconds", DOWN_FOR)
             else:
-                log.exception("oluso: the store failed; letting this request through")
-            return None
+                log.exception("oluso: the store failed; judging this request on what it carries alone")
+            return self._alone(req, asked)
         except Exception:
             if not self.conf["FAIL_OPEN"]:
                 raise
+            log.exception("oluso: check failed; letting this request through")
+            return None
+
+    def _alone(self, req: Request, asked: Mapping) -> Optional[Decision]:
+        """The engine's decision on what the request carries alone, or None, which lets it through."""
+        alone = getattr(self.engine, "decide_alone", None)  # an engine of the app's may not have it
+        if alone is None:
+            return None
+        try:
+            return alone(req, **asked)
+        except Exception:
             log.exception("oluso: check failed; letting this request through")
             return None
 

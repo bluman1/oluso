@@ -1,6 +1,6 @@
 // A real Redis, killed while requests are being decided. The JavaScript runtime follows docs/adapters.md ("Choosing a
-// store"): a failed check lets its request through, three failures within ten seconds start a five-second rest, and
-// then Oluso tries the store again. The numbers are written out here, so a change to the code without the docs fails.
+// store"): a failed check judges its request on what it carries alone, so one that earns a block on that is blocked and
+// the rest go through, three failures within ten seconds start a five-second rest, and then Oluso tries the store again. The numbers are written out here, so a change to the code without the docs fails.
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { mkdtemp, rm } from "node:fs/promises";
@@ -108,7 +108,7 @@ async function setUp(t, settings = {}) {
     assert.equal(response === null, decision === null || decision.verdict === "allow");
     return decision && decision.verdict;
   };
-  /** Checks that reach the dead store. Each one logs the failure and lets its request through. */
+  /** Checks that reach the dead store. Each one logs the failure, and a browser's request goes through. */
   const fail = async (times) => {
     errors = [];
     for (let i = 0; i < times; i++) assert.equal(await verdict(), null);

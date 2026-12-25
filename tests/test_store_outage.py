@@ -1,6 +1,8 @@
-"""A real Redis, killed while requests are being decided. docs/adapters.md ("Choosing a store") says what should
-happen: a failed check lets its request through, three failures within ten seconds start a five-second rest, and then
-Oluso tries the store again. The numbers are written out here, so a change to the code without the docs fails."""
+"""A store that fails while requests are being decided: a real Redis, killed, and one that fails every call.
+docs/adapters.md ("Choosing a store") says what should happen: a failed check judges its request on what it carries
+alone, so one that earns a block on that is blocked and the rest go through, three failures within ten seconds start a
+five-second rest, and then Oluso tries the store again. The numbers are written out here, so a change to the code
+without the docs fails."""
 from __future__ import annotations
 
 import importlib.util
@@ -15,9 +17,11 @@ import tempfile
 import time
 import unittest
 
-from oluso.contrib.common import Runtime, StoreUnavailable
+from oluso.contrib.common import GuardedStore, Runtime, StoreUnavailable
 from oluso.contrib.wsgi import OlusoWSGI
-from tests.helpers import chrome_headers
+from oluso.engine import ALONE_NOTE, Engine
+from oluso.policy import load_policy
+from tests.helpers import chrome_headers, req, rulepack
 
 FAILURES, WITHIN, REST = 3, 10, 5  # from the docs: failures, the seconds they fall within, and the seconds of rest
 POLICY = {"version": "outage", "mode": "enforce",
@@ -120,7 +124,7 @@ class StoreOutageTests(unittest.TestCase):
         return decision and decision.verdict
 
     def fail(self, rt: Runtime, times: int) -> None:
-        """Checks that reach the dead store. Each one logs the failure and lets its request through."""
+        """Checks that reach the dead store. Each one logs the failure, and a browser's request goes through."""
         with self.assertLogs("oluso", "ERROR") as logs:
             self.assertEqual([self.verdict(rt) for _ in range(times)], [None] * times)
         self.assertEqual(len(logs.records), times)
@@ -200,6 +204,123 @@ class StoreOutageTests(unittest.TestCase):
             self.assertEqual(get(is_open), b"the app")
         with self.assertRaises(StoreUnavailable):
             get(closed)
+
+
+class BrokenStore:
+    """A store whose every call fails, as a dead Redis's would. calls counts them."""
+
+    def __init__(self):
+        self.calls = 0
+
+    def __getattr__(self, name):
+        def call(*args, **kwargs):
+            self.calls += 1
+            raise ConnectionError("the store is down")
+
+        return call
+
+
+ALONE = ALONE_NOTE
+
+
+class JudgedAloneTests(unittest.TestCase):
+    """While the store can't answer, Oluso still judges what a request carries. Nothing a store holds can lift a block,
+    so a request that earns one on its own is blocked, and every other request goes through unchecked."""
+
+    def setUp(self):
+        folder = tempfile.mkdtemp(prefix="oluso-alone-")
+        self.addCleanup(shutil.rmtree, folder, True)
+        self.policy = os.path.join(folder, "policy.json")
+        with open(self.policy, "w", encoding="utf-8") as f:
+            json.dump(POLICY, f)
+        self.clock = Clock()
+        self.broken = BrokenStore()
+
+    def runtime(self, **settings) -> Runtime:
+        rt = Runtime({"POLICY": self.policy, "TARGET_SALT": "outage", "LOG_EVENTS": False, **settings},
+                     clock=self.clock)
+        rt.engine.store = GuardedStore(self.broken)
+        return rt
+
+    def scanner(self, rt: Runtime, path: str = "/.env"):
+        """What a scanner sends: a known attack tool, after a file that leaks secrets."""
+        return rt.request("GET", "app.example.com", path, "", [("User-Agent", "sqlmap/1.8")], "203.0.113.66")
+
+    def browser(self, rt: Runtime, path: str = "/"):
+        return rt.request("GET", "app.example.com", path, "", chrome_headers().items(), "192.0.2.10")
+
+    def test_a_request_that_earns_a_block_on_its_own_is_blocked(self):
+        rt = self.runtime()
+        req = self.scanner(rt)
+        with self.assertLogs("oluso", "ERROR") as logs:
+            decision = rt.check(req)
+        self.assertEqual((decision.verdict, decision.enforced, decision.limits), ("block", True, []))
+        self.assertIn("ua_attack_tool", [s.key for s in decision.signals])
+        self.assertIn(ALONE, decision.notes)
+        self.assertIn("the store failed; judging this request on what it carries alone", logs.output[0])
+        self.assertEqual(rt.answer(decision, req).status, 403)
+
+    def test_a_browser_goes_through_unchecked(self):
+        rt = self.runtime()
+        with self.assertLogs("oluso", "ERROR"):
+            self.assertIsNone(rt.check(self.browser(rt)))
+
+    def test_a_request_that_would_only_be_challenged_goes_through(self):
+        # A pass from a solved challenge lifts a challenge, and only the store knows how often a pass was used.
+        rt = self.runtime()
+        with self.assertLogs("oluso", "ERROR"):
+            self.assertIsNone(rt.check(self.browser(rt, "/.env")))
+
+    def test_during_the_rest_oluso_judges_without_the_store(self):
+        rt = self.runtime()
+        with self.assertLogs("oluso", "ERROR") as logs:
+            for _ in range(FAILURES):
+                self.assertIsNone(rt.check(self.browser(rt)))
+        self.assertIn(f"judging requests on what they carry alone for {REST} seconds", logs.output[-1])
+        calls = self.broken.calls
+        with self.assertNoLogs("oluso", "ERROR"):
+            decision = rt.check(self.scanner(rt))
+            self.assertIsNone(rt.check(self.browser(rt)))
+        self.assertEqual((decision.verdict, decision.limits), ("block", []))
+        self.assertIn(ALONE, decision.notes)
+        self.assertEqual(self.broken.calls, calls)
+
+    def test_shadow_mode_judges_alone_and_enforces_nothing(self):
+        with open(self.policy, "w", encoding="utf-8") as f:
+            json.dump(dict(POLICY, mode="shadow"), f)
+        rt = self.runtime()
+        with self.assertLogs("oluso", "ERROR"):
+            decision = rt.check(self.scanner(rt))
+        self.assertEqual((decision.verdict, decision.enforced), ("block", False))
+
+    def test_with_fail_open_off_the_check_still_raises(self):
+        rt = self.runtime(FAIL_OPEN=False)
+        with self.assertRaises(StoreUnavailable):
+            rt.check(self.scanner(rt))
+
+
+class DecideAloneTests(unittest.TestCase):
+    """Engine.decide_alone on its own: it never touches the store, and it logs only the block it returns."""
+
+    def setUp(self):
+        self.events, self.broken = [], BrokenStore()
+        self.engine = Engine(load_policy(POLICY), rulepack(), store=self.broken, sink=self.events.append,
+                             clock=Clock())
+
+    def test_a_block_is_logged_and_the_store_is_untouched(self):
+        decision = self.engine.decide_alone(req("/.env", headers={"User-Agent": "sqlmap/1.8"}, ip="203.0.113.66"))
+        self.assertEqual((decision.verdict, decision.limits, decision.notes), ("block", [], [ALONE_NOTE]))
+        self.assertEqual([event["reference"] for event in self.events], [decision.reference])
+        self.assertEqual(self.broken.calls, 0)
+
+    def test_anything_short_of_a_block_is_none_and_logs_nothing(self):
+        for path in ("/", "/.env"):  # an allow, then a challenge
+            self.assertIsNone(self.engine.decide_alone(req(path, headers=chrome_headers(), ip="192.0.2.10")))
+        self.assertEqual((self.events, self.broken.calls), ([], 0))
+
+    def test_a_trusted_network_is_never_blocked(self):
+        engine = Engine(load_policy(dict(POLICY, trusted_networks=["203.0.113.0/24"])), rulepack(), store=self.broken)
+        self.assertIsNone(engine.decide_alone(req("/.env", headers={"User-Agent": "sqlmap/1.8"}, ip="203.0.113.66")))
 
 
 if __name__ == "__main__":

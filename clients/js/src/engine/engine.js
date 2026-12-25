@@ -324,6 +324,9 @@ function addressFlags(policy, site, req, fp, reason, ttl, caught = 0, repeat = n
   return flags;
 }
 
+/** The note on a decision made while the store couldn't answer (see Engine.decideAlone). */
+export const ALONE_NOTE = "the store didn't answer, so Oluso judged the request on what it carries alone";
+
 export class Engine {
   /** With a challenge_secret, a challenge verdict can be passed (see challenge.js); without one, a challenge stops the
    * request like a block, with a 429 instead of a 403. When the policy names a challenge provider, provider_secrets
@@ -484,6 +487,23 @@ export class Engine {
     if (this.sink && (decision.verdict !== "allow" || decision.shadow_rules.length)) {
       await this.sink(decision.event(req));
     }
+    return decision;
+  }
+
+  /** What the request says on its own, for when the store can't answer: a block when what it carries is enough for
+   * one, and otherwise null. It never touches the store.
+   *
+   * The request is judged as decide would judge it on an empty store, and the decision is kept only when it's a block
+   * that no limit made. What a store holds only adds flags, strikes, and counts, and none of those lifts a block, so
+   * this blocks nothing a working store would let through. A challenge goes through instead, since only the store
+   * knows how often a pass was used. */
+  async decideAlone(req, { action = null, target = null, account = null, keys = null } = {}) {
+    const empty = new Engine(this.policy, this.rulepack, { store: new MemoryStore(), clock: this.clock,
+      target_salt: this.target_salt, random: this.random });
+    const decision = await empty.decide(req, { action, target, account, keys });
+    if (decision.verdict !== "block" || decision.limits.length) return null;
+    decision.notes.push(ALONE_NOTE);
+    if (this.sink) await this.sink(decision.event(req));
     return decision;
   }
 

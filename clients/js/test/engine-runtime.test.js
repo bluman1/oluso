@@ -5,6 +5,7 @@ import {
   loadPolicy, loadRulepack, MemoryStore, Request as OlusoRequest, Runtime, setLogger, solve
 } from "../src/engine/index.js";
 import { BROWSER, CountingStore, SECRET } from "./engine-helpers.js";
+import { ALONE_NOTE } from "../src/engine/engine.js";
 
 const NOW = 1_797_900_000, SITE = "https://shop.example.com";
 const POLICY = {
@@ -305,14 +306,29 @@ test("a store that's down lets requests through, and after three failures is lef
   let now = NOW;
   const store = new BrokenStore(), runtime = runtimeWith({}, { store, clock: () => now });
   for (let i = 0; i < 5; i++) {
-    const { decision, response } = await runtime.check(get(ATTACK), { ip });
+    const { decision, response } = await runtime.check(get("/"), { ip });
     assert.deepEqual([decision, response], [null, null]);
   }
   assert.equal(store.calls, 3);
   store.broken = false;
   now += 6;
   assert.equal((await runtime.check(get(ATTACK), { ip })).response.status, 403);
-  assert.match(logged.join("\n"), /letting requests through for 5 seconds/);
+  assert.match(logged.join("\n"), /judging requests on what they carry alone for 5 seconds/);
+});
+
+test("while the store is down, a request that earns a block on what it carries is still blocked", async () => {
+  let now = NOW;
+  const store = new BrokenStore(), runtime = runtimeWith({}, { store, clock: () => now });
+  const first = await runtime.check(get(ATTACK), { ip });
+  assert.deepEqual([first.decision.verdict, first.decision.limits, first.response.status], ["block", [], 403]);
+  assert.ok(first.decision.notes.includes(ALONE_NOTE));
+  assert.match(logged.join("\n"), /the store failed; judging this request on what it carries alone/);
+  assert.equal((await runtime.check(get("/.env"), { ip })).decision, null); // a challenge waits for the store
+  await runtime.check(get("/"), { ip }); // the third failure starts the rest
+  const calls = store.calls, resting = await runtime.check(get(ATTACK), { ip });
+  assert.equal(resting.response.status, 403);
+  assert.equal((await runtime.check(get("/"), { ip })).decision, null);
+  assert.equal(store.calls, calls);
 });
 
 test("with FAIL_OPEN off, a failure is the caller's to handle, and one bad request never rests Oluso", async () => {

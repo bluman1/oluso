@@ -677,9 +677,11 @@ one from the `STORE` setting; see [Adapters](adapters.md).
 
 Each check runs on its own. If one raises on a crafted request, Oluso logs it, adds `check_error`, and keeps the
 signals from the other checks, so a header built to crash one parser doesn't switch the rest off. If the engine
-itself raises, the adapter logs the error and lets that request through. When the store fails on three checks
-within ten seconds, the adapter skips Oluso for five seconds, so a dead store doesn't add its timeout to every
-request. Failures while recording outcomes don't count toward the three, and a request that breaks a check never
+itself raises, the adapter logs the error and lets that request through. When the store fails, the adapter judges
+the request on what it carries alone, on an empty store: a block that no limit made stands, since nothing a store
+holds can lift one, and any other request goes through. When the store fails on three checks within ten seconds, the
+adapter leaves the store alone for five seconds and judges requests the same way, so a dead store doesn't add its
+timeout to every request. Failures while recording outcomes don't count toward the three, and a request that breaks a check never
 starts that rest. Set `"FAIL_OPEN": False` to fail closed instead; every request then tries the store.
 
 On the [benchmark](benchmarks.md) machine, the request checks take about 0.4 ms of a sign-in in Python, and the whole

@@ -314,8 +314,10 @@ Unix time in seconds. It returns one result for each operation. Windows and life
 | `["flag", key, ttl, reason]` | Sets a flag. A flag that's there is replaced only by a stronger one, or by one as strong that lasts longer. See `flagRank`. | `null` |
 | `["reason", key]` | Reads a flag. | Its reason, or `null`. |
 
-A hit exactly as old as the window is outside it. `run` throws when the store fails. With `FAIL_OPEN` on, the request
-then goes through, and after three failed checks in ten seconds Oluso leaves the store alone for five. A failed
+A hit exactly as old as the window is outside it. `run` throws when the store fails. With `FAIL_OPEN` on, Oluso then
+judges the request on what it carries alone (`Engine.decideAlone`): a block on that stands, and any other request goes
+through. After three failed checks in ten seconds Oluso leaves the store alone for five, judging requests the same
+way. A failed
 record doesn't count toward the three. With `FAIL_OPEN` off, every request tries the store.
 
 Each call to `run` is a round trip, so the engine makes few of them:

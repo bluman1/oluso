@@ -408,12 +408,15 @@ export class Runtime {
   }
 
   // A request that breaks a check passes on its own. Only a store that keeps failing makes Oluso rest for a few
-  // seconds, so a crafted request can't switch it off for everyone.
+  // seconds, so a crafted request can't switch it off for everyone. While the store can't answer, Oluso still judges
+  // what each request carries (see Engine.decideAlone): one that earns a block on that alone is blocked, and every
+  // other request goes through. So slowing the store down opens nothing a request's own content closes.
   async #decide(req, { target = null, account = null, action = null, keys = null } = {}) {
     const now = this.clock();
-    if (this.conf.FAIL_OPEN && now < this.#downUntil) return null;
+    const asked = { action, target: cleanText(target), account, keys: cleanKeys(keys) };
+    if (this.conf.FAIL_OPEN && now < this.#downUntil) return this.#alone(req, asked);
     try {
-      return await this.engine.decide(req, { action, target: cleanText(target), account, keys: cleanKeys(keys) });
+      return await this.engine.decide(req, asked);
     } catch (error) {
       if (!this.conf.FAIL_OPEN) throw error;
       if (!(error instanceof StoreUnavailable)) {
@@ -424,8 +427,20 @@ export class Runtime {
       if (this.#failures.length >= FAILURES_TO_REST) {
         this.#failures = [];
         this.#downUntil = now + DOWN_FOR;
-        log.error(`oluso: the store keeps failing; letting requests through for ${DOWN_FOR} seconds`, error);
-      } else log.error("oluso: the store failed; letting this request through", error);
+        log.error(`oluso: the store keeps failing; judging requests on what they carry alone for ${DOWN_FOR} seconds`,
+          error);
+      } else log.error("oluso: the store failed; judging this request on what it carries alone", error);
+      return this.#alone(req, asked);
+    }
+  }
+
+  /** The engine's decision on what the request carries alone, or null, which lets it through. */
+  async #alone(req, asked) {
+    if (typeof this.engine.decideAlone !== "function") return null; // an engine of the app's may not have it
+    try {
+      return await this.engine.decideAlone(req, asked);
+    } catch (error) {
+      log.error("oluso: check failed; letting this request through", error);
       return null;
     }
   }

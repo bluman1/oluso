@@ -1810,15 +1810,18 @@ def runtime() -> List[Scene]:
         "body": '{"success": true, "hostname": "app.example.com", "action": "oluso", "cdata": "{{t1.cdata}}"}'})
     handle(secure, headers={"Cookie": f"{PASS_COOKIE}={{{{p1}}}}"})
 
-    down = scene("fail_open", "A store that fails lets requests through, and rests Oluso once it keeps failing",
-                 policy(global_limits=[limit("rate", "ip", 1)]))
+    down = scene("fail_open", "A store that fails lets requests through, unless what they carry earns a block, and "
+                 "rests Oluso once it keeps failing", policy(global_limits=[limit("rate", "ip", 1)]))
+    tool = {"User-Agent": "sqlmap/1.8"}
     of = handle(down)
     handle(down, "/.env", store_down=True)
+    handle(down, "/.env", headers=tool, store_down=True)
     down.add("record", of=of, status=404, store_down=True)
     handle(down, store_down=True)
     handle(down, store_down=True)
     for _ in range(6):  # resting, though the store is back
         handle(down, "/.env")
+    handle(down, "/.env", headers=tool)  # judged alone while resting
     down.wait(20)
     handle(down, store_down=True)
     down.wait(20)

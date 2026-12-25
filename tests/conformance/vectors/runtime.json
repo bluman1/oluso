@@ -84,16 +84,23 @@
 [{"$":80},["hit","*|hold|held|203.0.113.5",600]],
 [{"$":80},["hit","*|firm|firm|203.0.113.5",600]],
 ["scanner_path",70,"path from a vulnerability scanner's word list"],
+{"status":403,"headers":{"$":66},"json":{"error":"Blocked","reference":"{{reference}}"}},
 "a test provider secret",
 ["hit","*|*|rate|192.0.2.1",600],
 {"method":"GET","host":"app.example.com","path":"/.env","query":"","remote":"192.0.2.1","headers":{"$":12}},
 {"method":"GET","host":"app.example.com","path":"/.env","query":"","ip":"192.0.2.1","country":"","asn":null,"scheme":"","body_complete":true,"fragment":false},
-{"request":{"$":87},"is_challenge_path":false,"target":null,"keys":{},"decision":null},
+{"request":{"$":88},"is_challenge_path":false,"target":null,"keys":{},"decision":null},
+{"method":"GET","host":"app.example.com","path":"/.env","query":"","remote":"192.0.2.1","headers":[["User-Agent","sqlmap/1.8"],{"$":3},{"$":4},{"$":5},{"$":6},{"$":7},{"$":8},{"$":9},{"$":10},{"$":11}]},
+["ua_attack_tool",80,"user agent of a known attack tool or campaign"],
+["ua_header_mismatch",50,"sends headers only a browser sends, under a user agent that isn't a browser's"],
 {"request":{"$":14},"is_challenge_path":false,"target":null,"keys":{},"decision":null},
 [{"$":83}],
-{"request":{"$":87},"is_challenge_path":false,"target":null,"keys":{},"decision":{"verdict":"challenge","score":70,"signals":{"$":90},"limits":["rate"],"route":"default","fingerprint":"bd1edd97ef69ab26","sent":true},"answer":{"$":58}},
+{"request":{"$":88},"is_challenge_path":false,"target":null,"keys":{},"decision":{"verdict":"challenge","score":70,"signals":{"$":94},"limits":["rate"],"route":"default","fingerprint":"bd1edd97ef69ab26","sent":true},"answer":{"$":58}},
 ["hit","*|probes|ip|192.0.2.1",3600],
-[{"$":85},{"$":92}]
+[{"$":86},{"$":96}],
+["flag","flag|*|ip|192.0.2.1",3600,"block|probe-limit"],
+["flag","flag|*|client|192.0.2.1|bd1edd97ef69ab26",3600,"block|probe-limit"],
+["flagged_actor",60,"flagged earlier by probe-limit"]
 ],
 "vectors":[
 {"name":"client_ip","about":"The client's address, behind a proxy that is ours and one that isn't","engines":[{"policy":{"$":0},"settings":{"TRUSTED_PROXIES":["192.0.2.0/24","2001:db8:f::/48"]},"labels":{"$":1}}],"steps":[
@@ -218,28 +225,30 @@
 {"do":"handle","at":1800000015,"call":{"$":78},"action":"hold","expect":{"request":{"$":79},"is_challenge_path":false,"target":null,"keys":{},"decision":{"verdict":"hold","limits":["soft","held"],"route":"default","action":"hold","fingerprint":"bd1edd97ef69ab26","sent":true},"answer":{"status":403,"headers":{"$":66},"json":{"error":"On hold","reference":"{{reference}}"}}},"writes":{"$":81}},
 {"do":"handle","at":1800000016,"call":{"$":78},"action":"firm","expect":{"request":{"$":79},"is_challenge_path":false,"target":null,"keys":{},"decision":{"verdict":"challenge","limits":["soft"],"route":"default","action":"firm","fingerprint":"bd1edd97ef69ab26","passable":true,"sent":true},"answer":{"status":429,"headers":{"$":66},"json":{"error":"Challenge","reference":"{{reference}}","challenge":{"token":"{{unnamed16}}","difficulty":8,"algorithm":{"$":67},"expires_in":300,"submit":"/.oluso/challenge"}}}},"writes":{"$":82}},
 {"do":"handle","at":1800000017,"call":{"$":78},"action":"firm","expect":{"request":{"$":79},"is_challenge_path":false,"target":null,"keys":{},"decision":{"verdict":"challenge","limits":["soft","firm"],"route":"default","action":"firm","fingerprint":"bd1edd97ef69ab26","sent":true},"answer":{"status":429,"headers":[{"$":44},{"$":56},["Retry-After","77"]],"json":{"$":57}}},"writes":{"$":82}},
-{"do":"handle","at":1800000018,"call":{"method":"GET","host":"app.example.com","path":"/.env","query":"id=1%27+OR+1=1--","remote":"203.0.113.6","headers":{"$":12}},"expect":{"request":{"method":"GET","host":"app.example.com","path":"/.env","query":"id=1%27+OR+1=1--","ip":"203.0.113.6","country":"","asn":null,"scheme":"","body_complete":true,"fragment":false},"is_challenge_path":false,"target":null,"keys":{},"decision":{"verdict":"block","score":100,"signals":[{"$":83},["injection_probe",50,"contains an injection test string"],["sql_injection",100,"a parameter carries SQL injection: a boolean test, delay, UNION, or comment"]],"route":"default","fingerprint":"bd1edd97ef69ab26","sent":true},"answer":{"status":403,"headers":{"$":66},"json":{"error":"Blocked","reference":"{{reference}}"}}},"writes":[["hit","*|*|soft|203.0.113.6",600],["hit","*|probes|ip|203.0.113.6",3600]]}
+{"do":"handle","at":1800000018,"call":{"method":"GET","host":"app.example.com","path":"/.env","query":"id=1%27+OR+1=1--","remote":"203.0.113.6","headers":{"$":12}},"expect":{"request":{"method":"GET","host":"app.example.com","path":"/.env","query":"id=1%27+OR+1=1--","ip":"203.0.113.6","country":"","asn":null,"scheme":"","body_complete":true,"fragment":false},"is_challenge_path":false,"target":null,"keys":{},"decision":{"verdict":"block","score":100,"signals":[{"$":83},["injection_probe",50,"contains an injection test string"],["sql_injection",100,"a parameter carries SQL injection: a boolean test, delay, UNION, or comment"]],"route":"default","fingerprint":"bd1edd97ef69ab26","sent":true},"answer":{"$":84}},"writes":[["hit","*|*|soft|203.0.113.6",600],["hit","*|probes|ip|203.0.113.6",3600]]}
 ]},
-{"name":"provider_answers","about":"The endpoint with a provider: what a client gets, and what it sends back","engines":[{"policy":{"version":"test-1","mode":"enforce","challenge":{"provider":{"name":"turnstile","site_key":"0x4AAAAAAATestSiteKey","hosts":["app.example.com"]}},"global_limits":{"$":60}},"settings":{"CHALLENGE_SECRET":{"$":61},"PROVIDER_SECRETS":{"turnstile":{"$":84}}},"labels":{"$":1}}],"steps":[
+{"name":"provider_answers","about":"The endpoint with a provider: what a client gets, and what it sends back","engines":[{"policy":{"version":"test-1","mode":"enforce","challenge":{"provider":{"name":"turnstile","site_key":"0x4AAAAAAATestSiteKey","hosts":["app.example.com"]}},"global_limits":{"$":60}},"settings":{"CHALLENGE_SECRET":{"$":61},"PROVIDER_SECRETS":{"turnstile":{"$":85}}},"labels":{"$":1}}],"steps":[
 {"$":64},
 {"do":"handle","at":1800000001,"call":{"$":13},"save":"t1","expect":{"request":{"$":14},"is_challenge_path":false,"target":null,"keys":{},"decision":{"$":65},"answer":{"status":429,"headers":{"$":66},"json":{"error":"Challenge","reference":"{{reference}}","challenge":{"token":"{{t1}}","algorithm":"provider","expires_in":300,"provider":{"name":"turnstile","site_key":"0x4AAAAAAATestSiteKey","script":"https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit","action":"oluso","cdata":"{{t1.cdata}}","size":"normal"},"submit":"/.oluso/challenge"}}}},"writes":{"$":63}},
-{"do":"handle","at":1800000002,"call":{"method":"POST","host":"app.example.com","path":"/.oluso/challenge","query":"","remote":"192.0.2.1","headers":{"$":45},"options":{"body":"{\"token\": \"{{t1}}\", \"provider_token\": \"pt-1\"}"}},"save":"p1","reply":{"status":200,"body":"{\"success\": true, \"hostname\": \"app.example.com\", \"action\": \"oluso\", \"cdata\": \"{{t1.cdata}}\"}"},"expect":{"request":{"$":77},"is_challenge_path":true,"answer":{"status":200,"headers":[{"$":44},{"$":56},["Set-Cookie","oluso_pass={{p1}}; Path=/; Max-Age=1800; HttpOnly; SameSite=Lax"]],"json":{"ok":true}},"calls":[{"url":"https://challenges.cloudflare.com/turnstile/v0/siteverify","method":"POST","headers":{"content-type":{"$":49},"accept":"application/json","user-agent":"oluso"},"form":[["secret",{"$":84}],["response","pt-1"]]}]},"writes":[["hit","provider|turnstile|4cb402a9e2c8af3dbd7e8725c1711a99",3600],{"$":70},["hit","*|provider checks|client|7eb3b519fa73f811",60],["hit","*|provider checks|network|192.0.2.1",60],{"$":71},{"$":72},{"$":73}]},
+{"do":"handle","at":1800000002,"call":{"method":"POST","host":"app.example.com","path":"/.oluso/challenge","query":"","remote":"192.0.2.1","headers":{"$":45},"options":{"body":"{\"token\": \"{{t1}}\", \"provider_token\": \"pt-1\"}"}},"save":"p1","reply":{"status":200,"body":"{\"success\": true, \"hostname\": \"app.example.com\", \"action\": \"oluso\", \"cdata\": \"{{t1.cdata}}\"}"},"expect":{"request":{"$":77},"is_challenge_path":true,"answer":{"status":200,"headers":[{"$":44},{"$":56},["Set-Cookie","oluso_pass={{p1}}; Path=/; Max-Age=1800; HttpOnly; SameSite=Lax"]],"json":{"ok":true}},"calls":[{"url":"https://challenges.cloudflare.com/turnstile/v0/siteverify","method":"POST","headers":{"content-type":{"$":49},"accept":"application/json","user-agent":"oluso"},"form":[["secret",{"$":85}],["response","pt-1"]]}]},"writes":[["hit","provider|turnstile|4cb402a9e2c8af3dbd7e8725c1711a99",3600],{"$":70},["hit","*|provider checks|client|7eb3b519fa73f811",60],["hit","*|provider checks|network|192.0.2.1",60],{"$":71},{"$":72},{"$":73}]},
 {"do":"handle","at":1800000003,"call":{"$":74},"expect":{"$":75},"writes":[{"$":62},["hit","*|pass|{{p1.nonce}}",1805]]}
 ]},
-{"name":"fail_open","about":"A store that fails lets requests through, and rests Oluso once it keeps failing","engines":[{"policy":{"version":"test-1","mode":"enforce","global_limits":[{"name":"rate","by":"ip","max":1,"window":600}]},"settings":{},"labels":{"$":1}}],"steps":[
-{"do":"handle","at":1800000000,"call":{"$":13},"expect":{"$":16},"writes":[{"$":85}]},
-{"do":"handle","at":1800000001,"call":{"$":86},"store_down":true,"expect":{"$":88}},
-{"do":"record","at":1800000002,"of":0,"status":404,"store_down":true},
-{"do":"handle","at":1800000003,"call":{"$":13},"store_down":true,"expect":{"$":89}},
-{"do":"handle","at":1800000004,"call":{"$":13},"store_down":true,"expect":{"$":89}},
-{"do":"handle","at":1800000005,"call":{"$":86},"expect":{"$":88}},
-{"do":"handle","at":1800000006,"call":{"$":86},"expect":{"$":88}},
-{"do":"handle","at":1800000007,"call":{"$":86},"expect":{"$":88}},
-{"do":"handle","at":1800000008,"call":{"$":86},"expect":{"$":88}},
-{"do":"handle","at":1800000009,"call":{"$":86},"expect":{"$":91},"writes":{"$":93}},
-{"do":"handle","at":1800000010,"call":{"$":86},"expect":{"$":91},"writes":{"$":93}},
-{"do":"handle","at":1800000031,"call":{"$":13},"store_down":true,"expect":{"$":89}},
-{"do":"handle","at":1800000052,"call":{"$":13},"store_down":true,"expect":{"$":89}},
-{"do":"handle","at":1800000053,"call":{"$":86},"expect":{"request":{"$":87},"is_challenge_path":false,"target":null,"keys":{},"decision":{"verdict":"challenge","score":70,"signals":{"$":90},"limits":["rate","probe-limit"],"route":"default","fingerprint":"bd1edd97ef69ab26","sent":true},"answer":{"$":58}},"writes":[{"$":85},{"$":92},["flag","*|strikes|192.0.2.1",86400,"allow|since 1800000053 outlasted 0 strikes 1"],["flag","flag|*|ip|192.0.2.1",3600,"block|probe-limit"],["flag","flag|*|client|192.0.2.1|bd1edd97ef69ab26",3600,"block|probe-limit"]]}
+{"name":"fail_open","about":"A store that fails lets requests through, unless what they carry earns a block, and rests Oluso once it keeps failing","engines":[{"policy":{"version":"test-1","mode":"enforce","global_limits":[{"name":"rate","by":"ip","max":1,"window":600}]},"settings":{},"labels":{"$":1}}],"steps":[
+{"do":"handle","at":1800000000,"call":{"$":13},"expect":{"$":16},"writes":[{"$":86}]},
+{"do":"handle","at":1800000001,"call":{"$":87},"store_down":true,"expect":{"$":89}},
+{"do":"handle","at":1800000002,"call":{"$":90},"store_down":true,"expect":{"request":{"$":88},"is_challenge_path":false,"target":null,"keys":{},"decision":{"verdict":"block","score":100,"signals":[{"$":91},{"$":92},{"$":83}],"route":"default","fingerprint":"f80e33c7f55a3605","notes":["the store didn't answer, so Oluso judged the request on what it carries alone"],"sent":true},"answer":{"$":84}}},
+{"do":"record","at":1800000003,"of":0,"status":404,"store_down":true},
+{"do":"handle","at":1800000004,"call":{"$":13},"store_down":true,"expect":{"$":93}},
+{"do":"handle","at":1800000005,"call":{"$":13},"store_down":true,"expect":{"$":93}},
+{"do":"handle","at":1800000006,"call":{"$":87},"expect":{"$":89}},
+{"do":"handle","at":1800000007,"call":{"$":87},"expect":{"$":89}},
+{"do":"handle","at":1800000008,"call":{"$":87},"expect":{"$":89}},
+{"do":"handle","at":1800000009,"call":{"$":87},"expect":{"$":95},"writes":{"$":97}},
+{"do":"handle","at":1800000010,"call":{"$":87},"expect":{"$":95},"writes":{"$":97}},
+{"do":"handle","at":1800000011,"call":{"$":87},"expect":{"request":{"$":88},"is_challenge_path":false,"target":null,"keys":{},"decision":{"verdict":"challenge","score":70,"signals":{"$":94},"limits":["rate","probe-limit"],"route":"default","fingerprint":"bd1edd97ef69ab26","sent":true},"answer":{"$":58}},"writes":[{"$":86},{"$":96},["flag","*|strikes|192.0.2.1",86400,"allow|since 1800000011 outlasted 0 strikes 1"],{"$":98},{"$":99}]},
+{"do":"handle","at":1800000012,"call":{"$":90},"expect":{"request":{"$":88},"is_challenge_path":false,"target":null,"keys":{},"decision":{"verdict":"block","score":100,"signals":[{"$":91},{"$":92},{"$":83},{"$":100}],"limits":["rate","probe-limit"],"route":"default","fingerprint":"f80e33c7f55a3605","sent":true},"answer":{"$":84}},"writes":[{"$":86},{"$":96},{"$":98},["flag","flag|*|client|192.0.2.1|f80e33c7f55a3605",3600,"block|probe-limit"]]},
+{"do":"handle","at":1800000033,"call":{"$":13},"store_down":true,"expect":{"$":93}},
+{"do":"handle","at":1800000054,"call":{"$":13},"store_down":true,"expect":{"$":93}},
+{"do":"handle","at":1800000055,"call":{"$":87},"expect":{"request":{"$":88},"is_challenge_path":false,"target":null,"keys":{},"decision":{"verdict":"block","score":100,"signals":[{"$":83},{"$":100}],"limits":["rate","probe-limit"],"route":"default","fingerprint":"bd1edd97ef69ab26","sent":true},"answer":{"$":84}},"writes":[{"$":86},{"$":96},{"$":98},{"$":99}]}
 ]}
 ]}
