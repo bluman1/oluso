@@ -468,6 +468,21 @@ class WordPressTests(unittest.TestCase):
                 self.assertLessEqual(verdicts.count("allow"), 10)
                 self.assertIn(limit, d.limits)
 
+    def test_guessed_passwords_sent_as_reads_are_stopped_too(self):
+        # WordPress runs a REST call as the method ?_method= names. The plugin sends that method as the header.
+        for path in ("/wp-json/example/v1/login", "/wp-json/jwt-auth/v1/token", "/wp-json/example/v1/login%0a"):
+            with self.subTest(path=path):
+                site = WordPressSite()
+                headers = chrome_headers(**{"X-HTTP-Method-Override": "POST"})
+                decisions = []
+                for i in range(40):
+                    decisions.append(site.visit(path, "GET", f"_method=POST&username=ada&password=x{i}",
+                                                headers=headers, outcome="sign_in_failed"))
+                    site.now += 1
+                self.assertEqual({d.action for d in decisions}, {"login"})
+                self.assertLessEqual([d.verdict for d in decisions].count("allow"), 10)
+                self.assertIn("login-ip-pace", decisions[-1].limits)
+
     def test_rest_calls_that_carry_no_password_are_no_sign_in(self):
         for path in ("/wp-json/jwt-auth/v1/token/validate", "/wp-json/example/v1/token", "/wp-json/example/v1/sessions"):
             with self.subTest(path=path):

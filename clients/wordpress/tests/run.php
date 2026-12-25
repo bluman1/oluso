@@ -214,11 +214,38 @@ T::group('who is signed in', static function () use ($site, $sidecar): void {
     T::is([null, true, false], $post($post_12, [], 'made-up', 'GET'), 'reading one with a made-up cookie');
     T::is([null, true, true], $post($post_12, [], '2', 'GET', ['X-HTTP-Method-Override: POST']), 'a save sent as a read');
     T::is([null, false, true], $post($post_12, [], 'made-up', 'GET', ['X-HTTP-Method: PUT']), 'the same, made up');
+    T::is([null, true, true], $post("$post_12?_method=POST", [], '2', 'GET'), 'a save whose address names the method');
+    T::is([null, false, true], $post("$post_12?_method=PUT", [], 'made-up', 'GET'), 'the same, made up, in the address');
 
     // WordPress's own files in a folder below the home page.
     $core = T::serve(__DIR__ . '/site.php', ['OLUSO_TEST_SIDECAR' => $sidecar, 'OLUSO_TEST_CORE' => 'http://localhost/wp']);
     T::is(['edit_verified', true, false], $send("$core/wp/wp-admin/post.php", [], '1'), 'the classic editor there');
     T::is([null, true, false], $send("$core/blog/wp-admin/post.php", [], '1'), 'and in a folder it does not use');
+});
+
+T::group('a method named in the address', static function () use ($site): void {
+    // The request's own method, the methods that the header names, and whether the sender is kept from the editors'
+    // actions.
+    $send = static function (string $method, string $path, array $headers = [], ?string $body = null) use ($site): array {
+        T::http($method, $site . $path, $headers, $body);
+        T::received('records');
+        $check = T::received('checks')[0];
+        T::is($path, $check['url'], "the address at $path");
+        $named = array_filter($check['headers'], static fn (array $header): bool =>
+            strcasecmp($header[0], 'X-HTTP-Method-Override') === 0);
+        return [$check['method'], array_column($named, 1), ($check['not_actions'] ?? []) !== []];
+    };
+    $sign_in = '/wp-json/example/v1/login';
+    $header = 'X-HTTP-Method-Override';
+    T::is(['GET', ['POST'], true], $send('GET', "$sign_in?_method=POST&username=ada&password=x"), 'a sign-in sent as a read');
+    T::is(['GET', ['post'], true], $send('GET', "$sign_in?%5Fmethod=post"), 'spelled another way');
+    T::is(['GET', ['POST'], true], $send('GET', "$sign_in?_method=POST", ["$header: GET"]), 'the address wins over a header');
+    T::is(['POST', ['GET'], true], $send('POST', "$sign_in?_method=GET", ["$header: POST"], 'a=1'), 'a read sent as a post');
+    T::is(['GET', ['POST'], true], $send('GET', $sign_in, ["$header: POST"]), 'a header alone stays');
+    T::is(['GET', [], false], $send('GET', $sign_in), 'a read names none');
+    T::is(['GET', [], false], $send('GET', "$sign_in?_method="), 'nor does an empty one');
+    T::is(['GET', [], false], $send('GET', "$sign_in?_method%5B%5D=POST"), 'nor a list');
+    T::is(['POST', [], true], $send('POST', $sign_in, [], '_method=GET'), 'WordPress reads none in the form');
 });
 
 T::group('a REST call named with rest_route', static function () use ($site, $sidecar): void {
@@ -232,6 +259,8 @@ T::group('a REST call named with rest_route', static function () use ($site, $si
     $batch = "/wp-json$route";
     T::is(["$batch?rest_route=$route", null], $post($site, "/?rest_route=$route"), 'on the home page');
     T::is(["$batch?a=1&rest_route=$route", null], $post($site, "/index.php?a=1&rest_route=$route"), 'at index.php');
+    T::is(["$batch%0A?rest_route=$route%0a", null], $post($site, "/?rest_route=$route%0a"),
+        'with a newline at the end, which WordPress looks past');
     T::is(["$batch?rest_route=wc/store/v1/batch", null], $post($site, '/?rest_route=wc/store/v1/batch'), 'with no first slash');
     T::is([$batch, null], $post($site, '/', ['rest_route' => $route]), 'in the form');
     T::is(['/wp-json/a%3Fb/?rest_route=/a%3Fb/', null], $post($site, '/?rest_route=/a%3Fb/'),

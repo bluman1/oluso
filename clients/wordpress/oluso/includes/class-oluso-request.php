@@ -35,7 +35,8 @@ final class Oluso_Request
 
     /**
      * The request as the policy should read it. A REST call named with rest_route on the home page gets the address it
-     * has under /wp-json/, so the routes and limits for that address apply.
+     * has under /wp-json/, so the routes and limits for that address apply. A method named in the address goes along as
+     * the X-HTTP-Method-Override header, which the policy's routes go by as well as by the request's own method.
      *
      * A request that can change something loses a sign-in cookie that WordPress rejects or can't check, because a
      * route may go by the cookie's name. A real one stays, whoever it belongs to, because session limits count by it.
@@ -47,6 +48,7 @@ final class Oluso_Request
         } catch (Throwable $error) { // from another plugin's filter, or a WordPress that lacks what this calls
             error_log('oluso: could not read which REST call this is: ' . get_class($error));
         }
+        $request['headers'] = self::with_method($request['headers']);
         if (self::writes() && self::user() === 0) {
             $request['headers'] = self::without_sign_in($request['headers']);
         }
@@ -145,11 +147,26 @@ final class Oluso_Request
             && is_array($data) && isset($data['wp_autosave']);
     }
 
-    /** Whether WordPress may take this for a request that changes something. A header can name the method too. */
+    /**
+     * Whether WordPress may take this for a request that changes something. A header can name the method too, and so
+     * can the address.
+     */
     private static function writes(): bool
     {
         return !in_array($_SERVER['REQUEST_METHOD'] ?? '', ['GET', 'HEAD'], true)
-            || preg_grep('/\AHTTP_X_(?:HTTP_)?METHOD/', array_keys($_SERVER)) !== [];
+            || preg_grep('/\AHTTP_X_(?:HTTP_)?METHOD/', array_keys($_SERVER)) !== []
+            || self::method_in_address() !== null;
+    }
+
+    /**
+     * The method that the _method parameter names, or null. WordPress's REST server runs the call as that method,
+     * whatever the request's own is, and reads the X-HTTP-Method-Override header only without the parameter. It doesn't
+     * look for the parameter in the form.
+     */
+    private static function method_in_address(): ?string
+    {
+        $method = $_GET['_method'] ?? null;
+        return is_string($method) && $method !== '' ? $method : null;
     }
 
     private static function user(): int
@@ -226,6 +243,18 @@ final class Oluso_Request
     private static function plain(string $route): string
     {
         return trim((string) preg_replace('~/+~', '/', strtr(rawurldecode($route), '+', ' ')), '/');
+    }
+
+    /** The headers with the method that the address names, in place of one that a header names. */
+    private static function with_method(array $headers): array
+    {
+        $method = self::method_in_address();
+        if ($method === null) {
+            return $headers;
+        }
+        $others = array_filter($headers, static fn (array $header): bool =>
+            strcasecmp($header[0], 'X-HTTP-Method-Override') !== 0);
+        return [...$others, ['X-HTTP-Method-Override', $method]];
     }
 
     /** The headers without WordPress's signed-in cookie. */

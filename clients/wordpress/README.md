@@ -120,11 +120,14 @@ WordPress hasn't loaded the user yet. The answer is `false` when WordPress can't
 
 ### What the plugin changes in a check
 
-The sidecar sees each request as it came, with two exceptions:
+The sidecar sees each request as it came, with three exceptions:
 
 - WordPress answers the same REST call at `/wp-json/wp/v2/users` and at `/?rest_route=/wp/v2/users`. The plugin sends
   the first address for both, so the routes and limits for that path apply. It does this only for the home page and its
   `index.php`. Every other address stays as it is. On a script such as `wp-login.php`, the parameter does nothing.
+- WordPress runs a REST call as the method that `?_method=` names, so a GET with `?_method=POST` can sign someone in. The
+  plugin sends that method as the `X-HTTP-Method-Override` header, in place of any the client sent, so the routes for a
+  POST apply.
 - The plugin takes the `wordpress_logged_in_` cookie out of a request that could change something when WordPress says
   that the cookie isn't real, or can't check it. A real one stays, whoever it belongs to, so the limits on that session
   count.
@@ -234,6 +237,7 @@ The stand-in has only the hooks the plugin uses. Check these in a real WordPress
 - The password of a protected page reaches the sidecar as `page_password`, and a sign-in at the same address doesn't.
 - A call to `/?rest_route=/wp/v2/users` reaches the sidecar as `/wp-json/wp/v2/users`. One to
   `/sample-page/?rest_route=/wp/v2/users` keeps its address and reaches it as `mixed_form`.
+- A GET to `/wp-json/wp/v2/users?_method=POST` reaches the sidecar with `X-HTTP-Method-Override: POST`.
 - The dashboard, the block editor, and the shop work with permalinks set to **Plain**, where every REST call uses
   `?rest_route=`. None of their calls reaches the sidecar as `mixed_form`.
 - A declined test card is recorded as `card_declined` in the classic checkout, the checkout block, and the page for

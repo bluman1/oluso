@@ -335,6 +335,7 @@ A route matches on the path, and some on a cookie as well, so these need somethi
 | `/wp-json/wc/store/v1/batch` and `/wp-json/batch/v1`, which can hold 25 payments | The `batch` action. The plugin reports one declined card for the whole request, so one batch with a decline is enough for a puzzle. |
 | `/wp-json/wp/v2/users?page=2` and `?include=2` | `users-rate`, which counts requests. The other limits on authors count paths. |
 | `/?rest_route=/wp/v2/users`, another address for each REST call | The plugin, which gives the check the address under `/wp-json/`, so the routes and limits there apply. With another adapter, only the limits every site has. |
+| `/wp-json/example/v1/login?_method=POST`, sent as a GET, which WordPress runs as a POST | The plugin, which sends the method as the `X-HTTP-Method-Override` header, so the routes for a POST apply. With another adapter, only the routes for a GET. |
 | `?rest_route=` at the address of another page, such as `/shop/?rest_route=/wp/v2/users` | The plugin, which names the `mixed_form` action, so the policy blocks it. WordPress answers the REST call there too, and its own links use the home page. With another adapter, only the limits of the page's own route. |
 | `/?author=1` | Only the limits every site has, or the rule below. |
 
