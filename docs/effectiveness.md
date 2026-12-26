@@ -7,10 +7,11 @@ download and replay.
 
 ## The data
 
-Five services were attacked over nine days in December 2026. Their access logs hold 28,362 requests with full
-request headers. The logs record only traffic that reached the servers, so requests blocked at the edge are missing.
-Bodies aren't logged, so limits keyed to the account named in a sign-in (`target`, `target_ips`) had nothing to
-count, and the results below don't include them.
+Five services were attacked over nine days in December 2026. Their access logs, copied on 26 December, hold 122,907
+requests with full request headers, including the scan in [A one-address scan of five
+APIs](#a-one-address-scan-of-five-apis). The logs record only traffic that reached the servers, so requests blocked at
+the edge are missing. Bodies aren't logged, so limits keyed to the account named in a sign-in (`target`, `target_ips`)
+had nothing to count, and the results below don't include them.
 
 Attack labels come from the incident record, matched on host, time window, and user agent:
 
@@ -22,7 +23,8 @@ Attack labels come from the incident record, matched on host, time window, and u
 | Forged Chrome/131 sign-in spray | 199 sign-in tries from 40 addresses in at least six countries in one hour. |
 | Rotating-address data scraper | 1,721 requests, one to five per address, a truncated user agent and a forged `Origin`, walking API routes harvested from a frontend. |
 
-Good labels mark traffic known to be real, such as provider callbacks and people who later signed in successfully.
+Good labels mark traffic known to be real: 12,188 requests from USSD gateway callbacks, signed-in customers, the
+operator's own servers, a payroll job, a payment provider's webhooks, and the mobile app.
 
 The policy covers the five services' sign-in, reset, and sign-up routes, with provider callbacks as machine routes
 limited to their callers' addresses. Its limits are those in
@@ -32,7 +34,9 @@ them, the run with a different setup per address caught between 0% and 20% of ea
 
 ## Results
 
-Each cell is the share of that attack's requests that got a verdict other than `allow`.
+Each cell is the share of that attack's requests that got a verdict other than `allow`. These runs leave out the
+spread-attack rules, which [With the spread-attack rules](#with-the-spread-attack-rules) adds. Every Oluso number in
+the tables on this page, the lab tables included, comes from the engine as of commit `a5c858f`.
 
 | Attack | As logged | Full browser headers, one setup | A different setup per address |
 |---|---|---|---|
@@ -40,7 +44,7 @@ Each cell is the share of that attack's requests that got a verdict other than `
 | Forged Chrome/120 over proxies | 100% | 75.3% | 74.0% |
 | Chrome/121 password spray | 100% | 64.4% | 54.7% |
 | Forged Chrome/131 sign-in spray | 100% | 95.0% | 84.9% |
-| Rotating-address data scraper | 100% | 85.7% | 57.6% |
+| Rotating-address data scraper | 100% | 85.6% | 57.6% |
 
 No request from known good traffic was flagged in any of the three runs.
 
@@ -72,32 +76,33 @@ by a surge.
 
 ### With the spread-attack rules
 
-A later run added the five rules in [Attacks spread over many addresses](spread-attacks.md) to the same policy, on a
-later copy of the logs with 28,931 requests. The path lists were learned from those same logs, so every page that
-real visitors reached is on them. A list learned from the first 4.8 days and checked on the rest flagged none of the
+This run added the five rules in [Attacks spread over many addresses](spread-attacks.md) to the same policy, on the
+same logs. The path lists were learned from an earlier copy of these logs, so every page that real visitors reached by
+then is on them. A list learned from the first 4.8 days and checked on the rest flagged none of the
 real visitors' requests in the rest.
 
 | Attack | One setup, before | One setup, after | A setup per address, before | A setup per address, after |
 |---|---|---|---|---|
-| Brute force from one address | 99.9% | 99.9% | 99.9% | 99.9% |
-| Forged Chrome/120 over proxies | 75.3% | 92.2% | 74.0% | 91.5% |
-| Chrome/121 password spray | 64.4% | 89.7% | 54.7% | 89.3% |
-| Forged Chrome/131 sign-in spray | 95.0% | 95.0% | 84.9% | 90.0% |
-| Rotating-address data scraper | 85.7% | 95.9% | 57.6% | 90.7% |
+| Brute force from one address | 99.9% | 99.96% | 99.9% | 99.96% |
+| Forged Chrome/120 over proxies | 75.3% | 94.8% | 74.0% | 94.8% |
+| Chrome/121 password spray | 64.4% | 90.4% | 54.7% | 90.0% |
+| Forged Chrome/131 sign-in spray | 95.0% | 97.5% | 84.9% | 97.5% |
+| Rotating-address data scraper | 85.6% | 97.6% | 57.6% | 94.8% |
 
-With a setup per address, the five attacks together went from 90.5% to 97.4% caught. The brute force from one address
+With a setup per address, the five attacks together went from 90.5% to 98.4% caught. The brute force from one address
 is 13,228 of those 18,244 requests, so the four attacks spread over many addresses show the rules' effect better:
-together they went from 65.7% to 90.8%. Of the five rules, the one the
+together they went from 65.7% to 94.1%. Of the five rules, the one the
 caught requests named most often was the under-attack limit, which challenges new addresses while a site fails far
 more than usual. Paths the sites don't have and repeated not-found answers came next.
 
-The rules flagged 13 requests of known good traffic, all from one address that had also sent test attacks. A catch on
-one site followed that address to the others. They also challenged 7 unlabeled requests that the apps answered with
-success: 3 sent a script's user agent, and 4 came from addresses with several not-found answers that another site had
-caught. None of them came from an attack's address.
+In an earlier run on 28,931 requests, the rules flagged 13 requests of known good traffic, all from one address that
+had also sent test attacks. A catch on one site followed that address to the others. They also challenged 7 unlabeled
+requests that the apps answered with success: 3 sent a script's user agent, and 4 came from addresses with several
+not-found answers that another site had caught. None of them came from an attack's address.
 
-Listing the testing address in `trusted_networks` took all 13 away, and every catch rate above stayed the same. Test
-attacks against your own sites from an address you then trust, or from one you never use otherwise.
+Listing the testing address in `trusted_networks` took all 13 away, and every catch rate stayed the same. The policy
+in the run above trusts that address, and no request from known good traffic was flagged. Test attacks against your
+own sites from an address you then trust, or from one you never use otherwise.
 
 ### Where the attacks came from
 
@@ -125,7 +130,8 @@ campaigns did. It tried about 27,500 distinct paths, every common method, and th
 routes. It also asked the CDN for thousands of subdomains that don't exist. Those never reached a server, so they
 aren't in these logs. No route behind a sign-in answered it.
 
-Each API runs Oluso with a store of its own, so each log was replayed alone, as it runs in production. With one
+Each API runs Oluso with a store of its own, so each log was replayed alone, as it runs in production. One API's log
+rotated during the scan, and its two files were replayed as one stream, as the live store saw them. With one
 address, a setup per address is one setup, so the table has one disguised column. The numbers in brackets are from
 before `repeat_flags` (below).
 
@@ -245,8 +251,15 @@ the 22,724 that went to 340 websites as if each site ran the untouched basic tem
 
 | Client | Requests | Flagged |
 |---|---|---|
-| Browsers | 22,518 | 14 (0.06%) |
+| Browsers, pages and the files they load | 7,699 | 14 (0.18%) |
+| Browsers, certificate status checks | 14,819 | 0 |
 | Other clients | 206 | 6 |
+
+Two in three browser requests weren't page loads. Firefox asks the authority that issued a site's certificate whether
+the certificate is still good, with a small POST in the OCSP format, and those checks go to the authority's servers,
+not to the site. They're counted apart because nobody puts a request filter in front of a certificate authority, and
+because both detectors in [Other detectors on the same lab data](#other-detectors-on-the-same-lab-data) stop every one
+of them.
 
 All 14 browser flags were challenges for `scanner_path`, on six machines that ran the same browsing script on the same
 news site. Seven were requests for a WordPress plugin's PHP script on that site, which matches the scanner list's
@@ -255,12 +268,12 @@ name its platform's paths as routes, so its readers' requests to them don't coun
 [How it works](how-it-works.md#request-checks)). The [WordPress templates](templates.md#wordpress) do. The 6 flags on
 other clients were an internet scanner sending requests to the lab machines' addresses.
 
-Earlier runs of this replay flagged more. The first flagged 764 browser requests (3.4%), almost all images, scripts,
-stylesheets, and fonts under WordPress folders such as `/wp-content/`, and after the third the probe limit blocked the
-machine outright. Page assets under a folder entry of the scanner list no longer count. A later run flagged 59 (0.26%),
-and 45 of those were requests to the news site's image host, where each machine sent 128 to 130 in its busiest minute.
-The starter policies now count [page assets](how-it-works.md#page-assets) at a discount: five requests whose paths end
-in an image's file name count as one, so 130 of them in a minute count as 26.
+Earlier runs of this replay flagged more. The first flagged 764 of the 22,518 browser requests, almost all images,
+scripts, stylesheets, and fonts under WordPress folders such as `/wp-content/`, and after the third the probe limit
+blocked the machine outright. Page assets under a folder entry of the scanner list no longer count. A later run flagged
+59, and 45 of those were requests to the news site's image host, where each machine sent 128 to 130 in its busiest
+minute. The starter policies now count [page assets](how-it-works.md#page-assets) at a discount: five requests whose
+paths end in an image's file name count as one, so 130 of them in a minute count as 26.
 
 Two destinations are left out of the table because they aren't websites anyone would put Oluso in front of: the cloud's
 instance metadata service, which software on the machines polled 15,757 times at a link-local address, and Windows
@@ -298,7 +311,8 @@ attack infected are left out.
 
 | Client | Requests | Flagged |
 |---|---|---|
-| Browsers | 40,578 | 102 (0.25%) |
+| Browsers, pages and the files they load | 26,597 | 102 (0.38%) |
+| Browsers, certificate status checks | 13,981 | 0 |
 | Other clients | 797 | 0 |
 
 The 102 came from four machines. Sixty-three were on one site, nearly all of them requests for a PHP script in a site
@@ -309,42 +323,91 @@ were requests for a WordPress site's `/wp-admin/admin-ajax.php`, which matches t
 site names it as a route, as the WordPress templates do. The last 4 were ad and analytics requests whose query strings
 looked like probes, from a machine running Firefox 31 from 2014, which the July 2017 cutoffs count as out of date.
 
-## Alderson on the same lab data
+## Other detectors on the same lab data
 
-[Alderson](https://github.com/divergentlabsxyz/alderson) is an open-source detector that scores each web request with
-learned models and a set of syntax rules. Its 1.0.0 bundle scored the same lab requests in a container with no network,
-in two forms: the full raw request, and the form its docs give for an Envoy filter, which is the request line and the
-first 1,024 bytes of the body with no headers. A request counts as flagged when Alderson returns any of its three alert
-actions (`auto_block`, `incident_page`, or `verify`) at its default thresholds. Oluso ran as in the sections above. The
-floods were cut to their first 5,000 requests for both, so Oluso's flood numbers here are lower than its full-day ones.
+Two open-source detectors judged the same lab requests, in the same order, in containers with no network.
 
-| Traffic | Requests | Oluso, untouched / adopter | Alderson, full request |
-|---|---|---|---|
-| 2018 brute force, 22 Feb | 6,900 | 99.0% / 99.3% | 99.9% |
-| 2018 brute force, 23 Feb | 6,244 | 99.4% / 99.8% | 99.98% |
-| 2018 cross-site scripting, both days | 11,174 | 100% / 100% | 100% |
-| 2018 SQL injection, both days | 61 | 100% / 100% | 100% |
-| 2017 brute force | 7,311 | 98.0% / 98.8% | 99.9% |
-| 2017 cross-site scripting | 1,815 | 100% / 100% | 100% |
-| 2017 SQL injection | 21 | 100% / 100% | 100% |
-| 2017 scan from the infected machine | 96 | 95.8% / 95.8% | 96.9% |
-| GoldenEye, first 5,000 | 4,994 | 98.0% | 18.8% |
-| Hulk, first 5,000 | 4,986 | 97.7% | 0% |
-| HOIC, first 5,000 | 4,995 | 76.0% | 75.1% |
-| 2018 browsing, browser requests flagged | 22,518 | 0.06% | 83.1% |
-| 2017 browsing, browser requests flagged | 43,782 | 0.24% | 68.1% |
+- [Alderson](https://github.com/divergentlabsxyz/alderson) scores each web request with learned models and a set of
+  syntax rules. Its 1.0.0 bundle scored each request in two forms: the full raw request, and the form its docs give for
+  an Envoy filter, which is the request line and the first 1,024 bytes of the body with no headers. A request counts as
+  flagged when Alderson returns any of its three alert actions (`auto_block`, `incident_page`, or `verify`) at its
+  default thresholds.
+- The [OWASP Core Rule Set](https://coreruleset.org/) is the rule set that ModSecurity and Coraza run. Version 4.32.0,
+  in the project's nginx image, ran at its defaults: paranoia level 1, and a block once a request's anomaly score
+  reaches 5. Each request was sent to it as recorded, with its body cut at 4,096 bytes, as Alderson's was. A request
+  counts as flagged when the rule set answered 403.
 
-The 2017 browsing here is a larger set than the one above, because it keeps browsing by the two machines the attack
-infected. In the Envoy form, with no headers, Alderson flags 76.8% of the 2018 browsing and 60.3% of 2017's, and less
-of the floods: 0% of GoldenEye, 3.3% of Hulk, and 0% of HOIC. Its block action, `auto_block`, comes only from its syntax
-rules. In full form those block 49.9% of the 2018 cross-site scripting on 23 February, 49.1% of 2017's, none of either
-year's brute force, and 65.8% of the 2018 browser requests.
+Oluso ran as in the sections above. The floods were cut to their first 5,000 requests for all three, so Oluso's flood
+numbers here are lower than its full-day ones. The browsing rows use the sets in [Browsing](#browsing) and [The 2017
+dataset](#the-2017-dataset).
+
+| Traffic | Requests | Oluso, untouched / adopter | Alderson, full request | Core Rule Set |
+|---|---|---|---|---|
+| 2018 brute force, 22 Feb | 6,900 | 99.0% / 99.3% | 99.9% | 0% |
+| 2018 brute force, 23 Feb | 6,244 | 99.4% / 99.8% | 99.98% | 0% |
+| 2018 cross-site scripting, both days | 11,174 | 100% / 100% | 100% | 49.8% |
+| 2018 SQL injection, both days | 61 | 100% / 100% | 100% | 65.6% |
+| 2017 brute force | 7,311 | 98.0% / 98.8% | 99.9% | 0% |
+| 2017 cross-site scripting | 1,815 | 100% / 100% | 100% | 49.1% |
+| 2017 SQL injection | 21 | 100% / 100% | 100% | 52.4% |
+| 2017 scan from the infected machine | 96 | 95.8% / 95.8% | 96.9% | 83.3% |
+| GoldenEye, first 5,000 | 4,994 | 98.0% | 18.8% | 24.3% |
+| Hulk, first 5,000 | 4,986 | 97.7% | 0% | 0% |
+| HOIC, first 5,000 | 4,995 | 76.0% | 75.1% | 0% |
+| 2018 browsing, page requests flagged | 7,699 | 0.18% | 50.7% | 7.7% |
+| 2018 browsing, certificate checks flagged | 14,819 | 0% | 100% | 100% |
+| 2017 browsing, page requests flagged | 26,597 | 0.38% | 51.9% | 5.4% |
+| 2017 browsing, certificate checks flagged | 13,981 | 0% | 100% | 100% |
+
+The attack labels cover every request the attacker's address sent in the attack's window, and about half of the
+cross-site scripting requests were page loads that carried no payload. The Core Rule Set judges each request on its
+own, so it can't stop those, or a brute force, whose requests are ordinary sign-in forms. Oluso counts what each
+address does: a brute force trips its sign-in limits, and the requests without a payload come from an address that is
+already flagged.
+
+In the Envoy form, with no headers, Alderson flags 32.3% of the 2018 page requests and 39.4% of 2017's, and less of
+the floods: 0% of GoldenEye, 3.3% of Hulk, and 0% of HOIC. Its block action, `auto_block`, comes only from its syntax
+rules. In full form those block 49.5% and 49.9% of the 2018 cross-site scripting, 49.1% of 2017's, none of either year's
+brute force, 0.04% of the 2018 page requests and 0.02% of 2017's, and every 2018 certificate check.
 
 Alderson's alert thresholds can be raised. To compare the two at the same cost in false alarms, a cutoff was picked
-after the fact for each of its scores, the one that flags no more of the normal browser requests than Oluso does. Its
-syntax rules alone flag 65.8% of the 2018 browsing and 20.4% of 2017's, so with them on, no cutoff gets there. With them
-off, at its best score, Alderson flags none of any attack set at that cost, except 1 of the 21 SQL injection requests in
-2017.
+after the fact for each of its two scores, the one that flags no more of the browsers' page requests than Oluso does:
+14 of 7,699 in 2018, and 102 of 26,597 in 2017. At that cost its learned scores add nothing to its syntax rules. Those
+catch 49.5% and 49.9% of the 2018 cross-site scripting, 59.3% and 64.7% of the 2018 SQL injection, 49.1% of the 2017
+cross-site scripting and 52.4% of its SQL injection, 4 of the 96 scan requests, and none of either year's brute force.
+
+Alderson also reports a score on [SOCBench](https://socbench.org/), a benchmark built from network connection records.
+Its scored set (`benchmark-v0`, 757,641 records from 8 sources) holds connection summaries from four malware captures
+and from ordinary home, university, and website traffic: addresses, ports, byte counts, and timing, with no URL,
+header, or body. Oluso judges web requests, so the set holds nothing it can score.
+
+## Other detectors on the real traffic
+
+The two detectors in [Other detectors on the same lab data](#other-detectors-on-the-same-lab-data) also judged the
+December requests, set up the same way. The Core Rule Set judged the 122,907 requests above. Alderson judged an earlier
+copy of the logs, from 25 December, which holds fewer requests in each group. For good traffic each cell is the share
+flagged. For an attack it is the share caught as logged, then with a setup per address. Oluso ran with the
+spread-attack rules.
+
+| Traffic | Oluso | Alderson | Core Rule Set |
+|---|---|---|---|
+| USSD gateway callbacks | 0% | 81.8% | 0% |
+| Signed-in customers | 0% | 97.8% | 0% |
+| The operator's own servers | 0% | 84.9% | 9.8% |
+| A payroll job | 0% | 98.2% | 0% |
+| A payment provider's webhooks | 0% | 14.1% | 0% |
+| The mobile app | 0% | 94.4% | 0% |
+| Brute force from one address | 100% / 99.96% | 100% / 100% | 0% / 0% |
+| Forged Chrome/120 over proxies | 100% / 94.8% | 91.9% / 99.3% | 0.2% / 0.2% |
+| Chrome/121 password spray | 100% / 90.0% | 97.4% / 100% | 1.1% / 1.1% |
+| Forged Chrome/131 sign-in spray | 100% / 97.5% | 93.0% / 100% | 0% / 0% |
+| Rotating-address data scraper | 100% / 94.8% | 94.9% / 94.9% | 1.6% / 1.6% |
+
+Alderson flags most attack requests, and it also flags 82.1% of the known good requests, so acting on its flags would
+have stopped most real customers along with the attackers. The Core Rule Set flags 65 of the 12,188 good requests, all
+from the operator's own servers, and at most 1.6% of any attack. It judges each request on its own and looks for
+attack payloads and protocol faults, and these attacks were ordinary sign-in tries and API calls sent too often or
+from too many addresses.
 
 ## What the numbers don't show
 
@@ -384,3 +447,6 @@ The labels file and the policy for these services stay with their operator, beca
 
 The public lab dataset replays from [scripts/public-datasets](../scripts/public-datasets/README.md), which holds the
 extractor, the scoring scripts, the labels for both years, and a script that makes the 2018 and 2017 rule packs.
+The Core Rule Set ran from the image `owasp/modsecurity-crs:nginx` with digest
+`sha256:c24784ea3b4f440b885892b57ed9754775d6094538f32af20e61323ae208e1ab` (rule set 4.32.0), and Alderson from its
+1.0.0 bundle.

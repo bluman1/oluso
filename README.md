@@ -549,23 +549,39 @@ loads a new version without a restart. A file that fails validation is skipped, 
 
 ## Results on the December 2026 attack
 
-Replayed against the access logs of the five attacked services, 28,362 requests. "Full browser headers" reruns each
-attack as a careful attacker would send it, with a current browser's whole set of headers, so only the counters have
-anything to go on.
+Replayed against the access logs of the five attacked services, 122,907 requests through 26 December, with the engine
+as of commit `a5c858f`. "Full browser headers" reruns each attack as a careful attacker would send it, with a current
+browser's whole set of headers, so only the counters have anything to go on. The last column adds the five opt-in rules
+from [Attacks spread over many addresses](docs/spread-attacks.md).
 
 | Attack | Requests | Caught as logged | Full browser headers, one setup | A setup per address | A setup per address, with the spread rules |
 |---|---|---|---|---|---|
-| Brute force from one address | 13,228 | 100% | 99.9% | 99.9% | 99.9% |
-| Forged Chrome/120 over proxies | 2,284 | 100% | 75.3% | 74.0% | 91.5% |
-| Chrome/121 password spray over proxies | 812 | 100% | 64.4% | 54.7% | 89.3% |
-| Forged Chrome/131 sign-in spray | 199 | 100% | 95.0% | 84.9% | 90.0% |
-| Rotating-address data scraper | 1,721 | 100% | 85.7% | 57.6% | 90.7% |
+| Brute force from one address | 13,228 | 100% | 99.9% | 99.9% | 99.96% |
+| Forged Chrome/120 over proxies | 2,284 | 100% | 75.3% | 74.0% | 94.8% |
+| Chrome/121 password spray over proxies | 812 | 100% | 64.4% | 54.7% | 90.0% |
+| Forged Chrome/131 sign-in spray | 199 | 100% | 95.0% | 84.9% | 97.5% |
+| Rotating-address data scraper | 1,721 | 100% | 85.6% | 57.6% | 94.8% |
 
-The last column comes from a later run on 28,931 requests, with the five opt-in rules from
-[Attacks spread over many addresses](docs/spread-attacks.md). Without those rules, no request from known good traffic
-was flagged in any run. With them, the only known good requests flagged came from one address that had also sent test
-attacks, and listing that address in `trusted_networks` cleared them. [Effectiveness](docs/effectiveness.md) has the
-method and both runs.
+Oluso flagged no request from known good traffic in any run: 12,188 requests from USSD gateway callbacks, signed-in
+customers, the operator's own servers, a payroll job, a payment provider's webhooks, and the mobile app. The policy
+lists in `trusted_networks` the one address that had also sent test attacks, which the spread rules otherwise follow
+from site to site. A later scan from one rented server sent 56,930 requests to five APIs, and Oluso caught 99.93% of
+them as logged and 99.90% with full browser headers. [Effectiveness](docs/effectiveness.md) has the method and every
+run.
+
+The two other detectors in the lab comparison below judged the same traffic. Alderson scored the copy of the logs from
+25 December.
+
+| Real traffic | Oluso | Alderson | Core Rule Set |
+|---|---|---|---|
+| Known good requests flagged, 6 groups | 0% | 82.1% | 0.5% |
+| Attack requests caught as logged, 5 attacks | 100% | 91.9% to 100% | 0% to 1.6% |
+| Attack requests caught, a setup per address | 90.0% to 99.96% | 94.9% to 100% | 0% to 1.6% |
+
+Acting on Alderson's flags would have stopped most real customers along with the attackers. The Core Rule Set looks
+for attack payloads in each request on its own, so ordinary sign-in tries and API calls sent too often, or from too
+many addresses, pass it.
+[Effectiveness](docs/effectiveness.md#other-detectors-on-the-real-traffic) has every group.
 
 ## Results on public lab datasets
 
@@ -580,14 +596,30 @@ set.
 | SQL injection | 61 | 100% |
 | HTTP floods (GoldenEye, Hulk, HOIC) | 2,913,225 | 99.94% |
 
-The dataset's scripted users browsed 340 sites, each judged as if it ran the untouched template, and 14 of their
-22,518 browser requests (0.06%) were challenged. None were blocked. On the same lab's earlier
-[CIC-IDS2017](https://www.unb.ca/cic/datasets/ids-2017.html), the untouched template caught 98.0% of a brute force, all
-of the cross-site scripting and SQL injection, and 92 of the 96 requests of a web scan from an infected machine, and it
-flagged 102 of 40,578 browser requests (0.25%). At its default thresholds,
-[Alderson](docs/effectiveness.md#alderson-on-the-same-lab-data), an open-source learned detector, flags 83% of the 2018
-browsing and 68% of 2017's.
-[Effectiveness](docs/effectiveness.md#a-public-lab-dataset) has every setup and how to rerun it.
+The dataset's scripted users browsed 340 sites, each judged as if it ran the untouched template. Of their browsers'
+7,699 page requests, 14 (0.18%) were challenged and none were blocked, and none of their 14,819 certificate status
+checks was flagged. On the same lab's earlier [CIC-IDS2017](https://www.unb.ca/cic/datasets/ids-2017.html), the
+untouched template caught 98.0% of a brute force, all of the cross-site scripting and SQL injection, and 92 of the 96
+requests of a web scan from an infected machine, and it flagged 102 of 26,597 browser page requests (0.38%).
+
+Two other open-source detectors judged the same requests at their defaults:
+[Alderson](https://github.com/divergentlabsxyz/alderson), which scores requests with learned models, and the
+[OWASP Core Rule Set](https://coreruleset.org/), the rule set that ModSecurity and Coraza run.
+
+| Lab traffic | Oluso | Alderson | Core Rule Set |
+|---|---|---|---|
+| Brute force on a sign-in form, 3 attacks | 98.0% to 99.4% | 99.9% to 99.98% | 0% |
+| Cross-site scripting, 2 years | 100% | 100% | 49.1% to 49.8% |
+| SQL injection, 2 years | 100% | 100% | 52.4% to 65.6% |
+| Floods, first 5,000 requests of each of 3 | 76.0% to 98.0% | 0% to 75.1% | 0% to 24.3% |
+| Normal page requests flagged, 2018 | 0.18% | 50.7% | 7.7% |
+| Normal page requests flagged, 2017 | 0.38% | 51.9% | 5.4% |
+| Certificate status checks flagged, both years | 0% | 100% | 100% |
+
+Set to flag no more of the normal pages than Oluso does, Alderson catches only what its syntax rules catch: about half
+of the cross-site scripting and SQL injection, and none of the brute force.
+[Effectiveness](docs/effectiveness.md#a-public-lab-dataset) has every setup, the
+[comparison](docs/effectiveness.md#other-detectors-on-the-same-lab-data), and how to rerun it.
 
 ## What Oluso doesn't do
 
