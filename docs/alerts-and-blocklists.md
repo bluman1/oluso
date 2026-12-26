@@ -54,12 +54,12 @@ npx oluso-shield alert --test --hooks alerts.json   # with Node
 | `timeout_ms` | `3000` | How long to wait for the receiver. |
 | `max_retries` | `2` | Tries after a network error, a 429, or a 5xx, half a second apart and doubling, up to 8 seconds. A 4xx isn't retried. |
 | `cooldown_sec` | `300` | How long an attack's later requests are counted before its next alert. `0` sends one alert per request. |
-| `max_per_minute` | `30` | The most alerts the hook sends in a minute, across all attacks. The next one it sends says how many it held back. |
+| `max_per_minute` | `30` | The most alerts the hook sends in a minute, across all attacks. See [How requests become one alert](#how-requests-become-one-alert). |
 
 The formats:
 
 - `event` is Oluso's own alert: `site`, `host`, `route`, `reason`, `verdict`, `enforced`, `requests`, `addresses`,
-  `first_seen`, `last_seen`, `held_back`, and the `event` line of the request that sent it.
+  `first_seen`, `last_seen`, `held_back`, `also`, and the `event` line of the request that sent it.
 - `slack` is `{"text": "..."}` for a Slack incoming webhook, with one sentence such as: Oluso blocked 37 requests to
   app.example.com on login (login-ip-pace) from 12 addresses since 2026-12-26 10:02:03 UTC.
 - `pagerduty` is an Events API v2 trigger. Its `dedup_key` names the attack, so PagerDuty keeps one incident for it.
@@ -78,7 +78,12 @@ sends the next alert, with how many requests there were since the last one and h
 (counted up to 1,000).
 
 Many attacks at once, or one that keeps changing its route or reason, could still flood a channel, so each hook sends
-at most `max_per_minute` alerts. The attacks it holds back keep counting, and its next alert says how many it held.
+at most `max_per_minute` alerts a minute. Alerts that aren't an enforced block or hold get at most half of that,
+rounded down, so a flood of challenges or shadow-mode alerts can't crowd out a real block. An attack held back keeps
+counting. Once the minute has room, the hook sends one alert for the most serious of them, with the most requests
+first. Its `also` names up to 10 of the others, and `held_back` says how many there were in all. In Python that alert
+goes within about 10 seconds of the minute having room. In JavaScript it goes with the next request Oluso flags, and a
+long-running Node.js process can call `runtime.alerter.digests()` on a timer for quiet spells.
 
 Two things follow from that. The requests counted after an attack's last alert are in no alert, so run `alert` over
 the log for the full count. And each process counts on its own: an app with four workers can send four alerts for one

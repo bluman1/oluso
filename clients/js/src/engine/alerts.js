@@ -5,9 +5,11 @@
 // a site, route, reason, and verdict sends an alert at once, and the matching requests after it are counted until the
 // hook's cooldown_sec has passed. The next one after that sends an alert that carries the count and how many addresses
 // the requests came from. A site is what the policy scopes counters to, so a sender that changes the Host header on
-// each request is still one attack. A hook sends at most max_per_minute alerts a minute, and says how many it held
-// back. The request doesn't wait for the sending; on a platform that ends work with the response, the adapters hand it
-// to waitUntil.
+// each request is still one attack. A hook sends at most max_per_minute alerts a minute, and alerts that aren't an
+// enforced block or hold get at most half of that, so a flood of cheap ones can't crowd out a real block. Once the
+// minute has room, the next flagged request brings one alert that names the attacks held back, most serious first.
+// The request doesn't wait for the sending; on a platform that ends work with the response, the adapters hand it to
+// waitUntil.
 import { hexOf } from "./py.js";
 import { log } from "./log.js";
 import { hmacSha256 } from "./sha256.js";
@@ -20,6 +22,12 @@ export const OCSF_VERSION = "1.10.0";
 export const SIGNATURE_HEADER = "X-Oluso-Signature";
 const MAX_KEYS = 10_000; // attacks a hook keeps a count for; the oldest is dropped past this
 const MAX_ADDRESSES = 1_000; // distinct addresses counted per alert
+const MAX_HELD = 1_000; // held-back attacks a hook remembers by name; past this it counts them
+const MAX_NAMED = 10; // held-back attacks one alert names besides its own
+const SERIOUS = ["block", "hold"];
+const serious = (key) => key[4] === true && SERIOUS.includes(key[3]);
+const BRIEF = ["site", "host", "route", "reason", "verdict", "enforced", "requests", "addresses", "first_seen",
+  "last_seen"];
 const HOOK_FIELDS = new Set(["name", "type", "url", "path", "format", "routing_key", "verdicts", "shadow", "hosts",
   "routes", "headers", "secret", "timeout_ms", "max_retries", "cooldown_sec", "max_per_minute"]);
 const PLACEHOLDER = /\$\{([A-Za-z_][A-Za-z0-9_]*)\}/g;
@@ -137,7 +145,8 @@ export class Hook {
     this.per_minute = number(spec, "max_per_minute", 30, name, { minimum: 1, integer: true });
     this.attacks = new Map();
     this.recent = []; // when this hook's last alerts went, for max_per_minute
-    this.held_back = 0;
+    this.held = new Map(); // held-back attacks: their key and last event
+    this.held_over = 0; // held-back attacks past MAX_HELD
   }
 
   wants(event) {
@@ -167,21 +176,64 @@ export class Hook {
     if (state.first === null) state.first = ts;
     if (typeof event.ip === "string" && state.addresses.size < MAX_ADDRESSES) state.addresses.add(event.ip);
     if (state.last !== null && ts - state.last < this.cooldown) return null;
-    while (this.recent.length && ts - this.recent[0] >= 60) this.recent.shift();
-    if (this.recent.length >= this.per_minute) {
-      this.held_back += 1; // the attack keeps its count for its next alert
+    if (!this.#room(ts, serious(key))) {
+      if (!this.held.has(id) && this.held.size >= MAX_HELD) {
+        this.held.delete(this.held.keys().next().value);
+        this.held_over += 1;
+      }
+      this.held.set(id, { key, event: { ...event } }); // the attack keeps counting, and a later alert names it
       return null;
     }
     this.recent.push(ts);
-    const alert = {
+    this.held.delete(id);
+    const alert = this.#alert(key, state, event);
+    this.attacks.set(id, { last: ts, requests: 0, first: null, addresses: new Set() });
+    return alert;
+  }
+
+  /** Once the minute has room, one alert for the most serious attack held back, naming up to MAX_NAMED of the
+   * others and counting the rest. null when nothing is held or the minute is still full. */
+  digest(now) {
+    if (!this.held.size || !this.#room(now, true)) return null;
+    this.recent.push(now);
+    const ranked = [...this.held.keys()].sort((a, b) => {
+      const ka = this.held.get(a).key, kb = this.held.get(b).key;
+      return (serious(kb) - serious(ka)) || (this.#state(b).requests - this.#state(a).requests);
+    });
+    const [first, ...others] = ranked;
+    const top = this.held.get(first);
+    const alert = this.#alert(top.key, this.#state(first), top.event);
+    alert.held_back = others.length + this.held_over;
+    alert.also = others.slice(0, MAX_NAMED).map((id) => {
+      const { key, event } = this.held.get(id);
+      const full = this.#alert(key, this.#state(id), event);
+      return Object.fromEntries(BRIEF.map((field) => [field, full[field]]));
+    });
+    for (const id of ranked) {
+      if (this.attacks.has(id)) this.attacks.set(id, { last: now, requests: 0, first: null, addresses: new Set() });
+    }
+    this.held.clear();
+    this.held_over = 0;
+    return alert;
+  }
+
+  #room(ts, isSerious) {
+    while (this.recent.length && ts - this.recent[0] >= 60) this.recent.shift();
+    return this.recent.length < (isSerious ? this.per_minute : Math.floor(this.per_minute / 2));
+  }
+
+  #state(id) {
+    return this.attacks.get(id) ?? { last: null, requests: 0, first: null, addresses: new Set() };
+  }
+
+  #alert(key, state, event) {
+    const ts = Number(event.ts) || 0;
+    return {
       type: "oluso.alert", version: VERSION, hook: this.name, site: key[0], host: cleanHost(event.host),
       route: key[1], reason: key[2], verdict: key[3], enforced: key[4], requests: state.requests,
-      addresses: state.addresses.size, first_seen: state.first, last_seen: ts, held_back: this.held_back,
-      event: { ...event },
+      addresses: state.addresses.size, first_seen: state.first === null ? ts : state.first, last_seen: ts,
+      held_back: 0, also: [], event: { ...event },
     };
-    this.attacks.set(id, { last: ts, requests: 0, first: null, addresses: new Set() });
-    this.held_back = 0;
-    return alert;
   }
 }
 
@@ -215,15 +267,26 @@ const count = (n) => n.toLocaleString("en-US");
 const cut = (text, n) => Array.from(text).slice(0, n).join("");
 
 /** One sentence a person reads in a chat or a pager. */
+function what(attack) {
+  const verb = VERBS[attack.verdict] ?? "flagged";
+  const did = attack.enforced ? verb : `would have ${verb}`;
+  const n = attack.requests, addresses = attack.addresses;
+  const where = attack.host + (attack.route ? ` on ${attack.route}` : "");
+  return `${did} ${count(n)} request${n === 1 ? "" : "s"} to ${where} (${attack.reason}) from ${count(addresses)} `
+    + `address${addresses === 1 ? "" : "es"}`;
+}
+
 export function summary(alert) {
-  const verb = VERBS[alert.verdict] ?? "flagged";
-  const did = alert.enforced ? verb : `would have ${verb}`;
-  const n = alert.requests, addresses = alert.addresses;
-  const where = alert.host + (alert.route ? ` on ${alert.route}` : "");
+  let text = `Oluso ${what(alert)} since ${clockText(alert.first_seen)}.`;
   const held = alert.held_back || 0;
-  const more = held ? ` ${count(held)} other alert${held === 1 ? "" : "s"} held back by max_per_minute.` : "";
-  return `Oluso ${did} ${count(n)} request${n === 1 ? "" : "s"} to ${where} (${alert.reason}) from `
-    + `${count(addresses)} address${addresses === 1 ? "" : "es"} since ${clockText(alert.first_seen)}.${more}`;
+  if (held) {
+    const named = (alert.also || []).map(what);
+    if (held > named.length) {
+      named.push(named.length ? `and ${count(held - named.length)} more` : `${count(held)} other attacks`);
+    }
+    text += ` Also held back by max_per_minute: ${named.join("; ")}.`;
+  }
+  return text;
 }
 
 /** Slack reads <...> as a link or a mention, so the three characters it names are escaped. */
@@ -279,7 +342,7 @@ export function testAlert(hook, now) {
   return {
     type: "oluso.alert", version: VERSION, hook: hook.name, site: "test.oluso.invalid", host: "test.oluso.invalid",
     route: null, reason: "test", verdict: "block", enforced: false, requests: 1, addresses: 1, first_seen: now,
-    last_seen: now, held_back: 0,
+    last_seen: now, held_back: 0, also: [],
     event: { ts: now, reference: "test", host: "test.oluso.invalid", verdict: "block", enforced: false,
       ip: "192.0.2.1", signals: ["test"], limits: [] },
   };
@@ -308,25 +371,44 @@ export class Alerter {
   take(event) {
     try {
       const site = this.site ? this.site(typeof event.host === "string" ? event.host : "") : null;
+      const ts = Number(event.ts) || this.clock();
       for (const hook of this.hooks) {
-        const alert = hook.take(event, site);
-        if (alert === null) continue;
-        if (this.#pending.size >= this.queue) {
-          this.dropped += 1;
-          const now = this.clock();
-          if (now - this.#warnedDrop >= 60) {
-            this.#warnedDrop = now;
-            log.warning(`oluso: dropped alerts because the queue is full (${this.dropped} so far); a receiver is `
-              + "slow or down");
-          }
-          continue;
+        for (const alert of [hook.digest(ts), hook.take(event, site)]) {
+          if (alert !== null) this.#send(hook, alert);
         }
-        const sending = this.deliver(hook, alert).finally(() => this.#pending.delete(sending));
-        this.#pending.add(sending);
       }
     } catch (error) {
       log.error("oluso: couldn't build an alert", error);
     }
+  }
+
+  /** Sends each hook's alert for the attacks it held back, if the minute has room. How many went. A long-running
+   * process with quiet spells can call it on a timer; otherwise the next flagged request brings it. */
+  digests(now = this.clock()) {
+    let sent = 0;
+    for (const hook of this.hooks) {
+      const alert = hook.digest(now);
+      if (alert !== null) {
+        this.#send(hook, alert);
+        sent += 1;
+      }
+    }
+    return sent;
+  }
+
+  #send(hook, alert) {
+    if (this.#pending.size >= this.queue) {
+      this.dropped += 1;
+      const now = this.clock();
+      if (now - this.#warnedDrop >= 60) {
+        this.#warnedDrop = now;
+        log.warning(`oluso: dropped alerts because the queue is full (${this.dropped} so far); a receiver is `
+          + "slow or down");
+      }
+      return;
+    }
+    const sending = this.deliver(hook, alert).finally(() => this.#pending.delete(sending));
+    this.#pending.add(sending);
   }
 
   /** A promise for the alerts being sent now, or null when there are none. Hand it to waitUntil. */

@@ -40,6 +40,21 @@
      "login"
     ],
     "cooldown_sec": 0
+   },
+   {
+    "name": "capped",
+    "type": "jsonl",
+    "path": "stdout",
+    "format": "slack",
+    "max_per_minute": 1,
+    "cooldown_sec": 0
+   },
+   {
+    "name": "capped-raw",
+    "type": "jsonl",
+    "path": "stdout",
+    "max_per_minute": 1,
+    "cooldown_sec": 0
    }
   ]
  },
@@ -323,6 +338,7 @@
       "first_seen": 1798300000.25,
       "last_seen": 1798300000.25,
       "held_back": 0,
+      "also": [],
       "event": {
        "ts": 1798300000.25,
        "reference": "ref-1798300000250",
@@ -354,7 +370,7 @@
    "headers": {
     "Authorization": "Bearer token-for-tests"
    },
-   "signature": "t=1798301040,v1=c082291a72ba36f9ac1c27a4b955fe6e4164c978ab35e9ee3dcf78614e747caf"
+   "signature": "t=1798301040,v1=dab484c7c75fb77be94979bfd9c9381c5b501bf5ad953165412f15ed33ac2518"
   },
   {
    "event": 0,
@@ -386,6 +402,7 @@
       "first_seen": 1798300000.25,
       "last_seen": 1798300000.25,
       "held_back": 0,
+      "also": [],
       "event": {
        "ts": 1798300000.25,
        "reference": "ref-1798300000250",
@@ -434,6 +451,62 @@
     "first_seen": 1798300000.25,
     "last_seen": 1798300000.25,
     "held_back": 0,
+    "also": [],
+    "event": {
+     "ts": 1798300000.25,
+     "reference": "ref-1798300000250",
+     "host": "app.example.com",
+     "method": "POST",
+     "path": "/login",
+     "ip": "198.51.100.1",
+     "country": "NL",
+     "asn": 64500,
+     "route": "login",
+     "action": "login",
+     "verdict": "block",
+     "enforced": true,
+     "score": 60,
+     "signals": [],
+     "limits": [
+      "login-ip-pace"
+     ],
+     "trust": "anonymous",
+     "fingerprint": "fp-test",
+     "policy": "test-policy 1",
+     "rulepack": "default 1",
+     "rulepack_digest": "0123456789ab",
+     "passable": false
+    }
+   },
+   "headers": {}
+  },
+  {
+   "event": 0,
+   "hook": "capped",
+   "body": {
+    "text": "Oluso blocked 1 request to app.example.com on login (login-ip-pace) from 1 address since 2026-12-26 15:46:40 UTC."
+   },
+   "headers": {}
+  },
+  {
+   "event": 0,
+   "hook": "capped-raw",
+   "body": {
+    "type": "oluso.alert",
+    "version": 1,
+    "hook": "capped-raw",
+    "site": "app.example.com",
+    "host": "app.example.com",
+    "route": "login",
+    "reason": "login-ip-pace",
+    "verdict": "block",
+    "enforced": true,
+    "requests": 1,
+    "addresses": 1,
+    "first_seen": 1798300000.25,
+    "last_seen": 1798300000.25,
+    "held_back": 0,
+    "also": [],
     "event": {
      "ts": 1798300000.25,
      "reference": "ref-1798300000250",
@@ -480,6 +553,7 @@
     "first_seen": 1798300010.5,
     "last_seen": 1798300010.5,
     "held_back": 0,
+    "also": [],
     "event": {
      "ts": 1798300010.5,
      "reference": "ref-1798300010500",
@@ -526,6 +600,7 @@
     "first_seen": 1798300020.75,
     "last_seen": 1798300020.75,
     "held_back": 0,
+    "also": [],
     "event": {
      "ts": 1798300020.75,
      "reference": "ref-1798300020750",
@@ -627,6 +702,7 @@
       "first_seen": 1798300010.5,
       "last_seen": 1798300400.125,
       "held_back": 0,
+      "also": [],
       "event": {
        "ts": 1798300400.125,
        "reference": "ref-1798300400125",
@@ -658,7 +734,7 @@
    "headers": {
     "Authorization": "Bearer token-for-tests"
    },
-   "signature": "t=1798301040,v1=58782913a4c57d5f9b5511dad2febd2cd753d0fad4bcce40f696ea8326a5f587"
+   "signature": "t=1798301040,v1=ebd876b4afc6f79f582b7f69288a08ab933900cda2544de81743ad4e8fda7925"
   },
   {
    "event": 3,
@@ -678,6 +754,7 @@
     "first_seen": 1798300400.125,
     "last_seen": 1798300400.125,
     "held_back": 0,
+    "also": [],
     "event": {
      "ts": 1798300400.125,
      "reference": "ref-1798300400125",
@@ -685,6 +762,61 @@
      "method": "POST",
      "path": "/login",
      "ip": "198.51.100.3",
+     "country": "NL",
+     "asn": 64500,
+     "route": "login",
+     "action": "login",
+     "verdict": "block",
+     "enforced": true,
+     "score": 60,
+     "signals": [],
+     "limits": [
+      "login-ip-pace"
+     ],
+     "trust": "anonymous",
+     "fingerprint": "fp-test",
+     "policy": "test-policy 1",
+     "rulepack": "default 1",
+     "rulepack_digest": "0123456789ab",
+     "passable": false
+    }
+   },
+   "headers": {}
+  },
+  {
+   "event": 3,
+   "hook": "capped",
+   "body": {
+    "text": "Oluso blocked 2 requests to app.example.com on login (login-ip-pace) from 2 addresses since 2026-12-26 15:46:50 UTC."
+   },
+   "headers": {}
+  },
+  {
+   "event": 3,
+   "hook": "capped-raw",
+   "body": {
+    "type": "oluso.alert",
+    "version": 1,
+    "hook": "capped-raw",
+    "site": "app.example.com",
+    "host": "app.example.com",
+    "route": "login",
+    "reason": "login-ip-pace",
+    "verdict": "block",
+    "enforced": true,
+    "requests": 2,
+    "addresses": 2,
+    "first_seen": 1798300010.5,
+    "last_seen": 1798300020.75,
+    "held_back": 0,
+    "also": [],
+    "event": {
+     "ts": 1798300020.75,
+     "reference": "ref-1798300020750",
+     "host": "app.example.com",
+     "method": "POST",
+     "path": "/login",
+     "ip": "198.51.100.1",
      "country": "NL",
      "asn": 64500,
      "route": "login",
@@ -787,6 +919,7 @@
       "first_seen": 1798300402.5,
       "last_seen": 1798300402.5,
       "held_back": 0,
+      "also": [],
       "event": {
        "ts": 1798300402.5,
        "reference": "ref-1798300402500",
@@ -818,7 +951,7 @@
    "headers": {
     "Authorization": "Bearer token-for-tests"
    },
-   "signature": "t=1798301040,v1=de517bc946e6317664d42c874d3da1b4e30172da8623765481c564cb144f5637"
+   "signature": "t=1798301040,v1=0fc5191d43ee7609126f1a959f189f3187cfab3a7ddc299ae965a328da5fe8b8"
   },
   {
    "event": 5,
@@ -850,6 +983,7 @@
       "first_seen": 1798300402.5,
       "last_seen": 1798300402.5,
       "held_back": 0,
+      "also": [],
       "event": {
        "ts": 1798300402.5,
        "reference": "ref-1798300402500",
@@ -953,6 +1087,7 @@
       "first_seen": 1798301030.0,
       "last_seen": 1798301030.0,
       "held_back": 0,
+      "also": [],
       "event": {
        "ts": 1798301030.0,
        "reference": "ref-1798301030000",
@@ -984,7 +1119,7 @@
    "headers": {
     "Authorization": "Bearer token-for-tests"
    },
-   "signature": "t=1798301040,v1=2a3cdeb2581f66032bfe438e68fca47ad82cc069ea4617f0cf28773391015642"
+   "signature": "t=1798301040,v1=efa6b01ae86d28022bd175efcabee9eede9f17826ca392307ef633835cd856d5"
   },
   {
    "event": 7,
@@ -1016,6 +1151,7 @@
       "first_seen": 1798300010.5,
       "last_seen": 1798301030.0,
       "held_back": 0,
+      "also": [],
       "event": {
        "ts": 1798301030.0,
        "reference": "ref-1798301030000",
@@ -1064,6 +1200,7 @@
     "first_seen": 1798301030.0,
     "last_seen": 1798301030.0,
     "held_back": 0,
+    "also": [],
     "event": {
      "ts": 1798301030.0,
      "reference": "ref-1798301030000",
@@ -1071,6 +1208,86 @@
      "method": "POST",
      "path": "/login",
      "ip": "198.51.100.4",
+     "country": "NL",
+     "asn": 64500,
+     "route": "login",
+     "action": "login",
+     "verdict": "block",
+     "enforced": true,
+     "score": 60,
+     "signals": [],
+     "limits": [
+      "login-ip-pace"
+     ],
+     "trust": "anonymous",
+     "fingerprint": "fp-test",
+     "policy": "test-policy 1",
+     "rulepack": "default 1",
+     "rulepack_digest": "0123456789ab",
+     "passable": false
+    }
+   },
+   "headers": {}
+  },
+  {
+   "event": 7,
+   "hook": "capped",
+   "body": {
+    "text": "Oluso blocked 1 request to app.example.com on login (login-ip-pace) from 1 address since 2026-12-26 15:53:20 UTC. Also held back by max_per_minute: held 1 request to app.example.com on checkout (card_testing) from 1 address; would have challenged 1 request to api.example.com (headless_ua) from 1 address."
+   },
+   "headers": {}
+  },
+  {
+   "event": 7,
+   "hook": "capped-raw",
+   "body": {
+    "type": "oluso.alert",
+    "version": 1,
+    "hook": "capped-raw",
+    "site": "app.example.com",
+    "host": "app.example.com",
+    "route": "login",
+    "reason": "login-ip-pace",
+    "verdict": "block",
+    "enforced": true,
+    "requests": 1,
+    "addresses": 1,
+    "first_seen": 1798300400.125,
+    "last_seen": 1798300400.125,
+    "held_back": 2,
+    "also": [
+     {
+      "site": "app.example.com",
+      "host": "app.example.com",
+      "route": "checkout",
+      "reason": "card_testing",
+      "verdict": "hold",
+      "enforced": true,
+      "requests": 1,
+      "addresses": 1,
+      "first_seen": 1798300402.5,
+      "last_seen": 1798300402.5
+     },
+     {
+      "site": "api.example.com",
+      "host": "api.example.com",
+      "route": null,
+      "reason": "headless_ua",
+      "verdict": "challenge",
+      "enforced": false,
+      "requests": 1,
+      "addresses": 1,
+      "first_seen": 1798300401.0,
+      "last_seen": 1798300401.0
+     }
+    ],
+    "event": {
+     "ts": 1798300400.125,
+     "reference": "ref-1798300400125",
+     "host": "app.example.com",
+     "method": "POST",
+     "path": "/login",
+     "ip": "198.51.100.3",
      "country": "NL",
      "asn": 64500,
      "route": "login",

@@ -51,13 +51,14 @@ test("the same alerts as the Python engine, for the shared vectors", { skip }, (
   const all = loadAlerts(vectors.settings, (name) => vectors.env[name]);
   const sent = [];
   vectors.events.forEach((item, index) => {
-    for (const hook of all) {
-      const alert = hook.take(item);
-      if (alert === null) continue;
-      const body = render(hook, alert);
-      const out = { event: index, hook: hook.name, body, headers: { ...hook.headers } };
-      if (hook.secret) out.signature = signature(hook.secret, vectors.clock, JSON.stringify(body));
-      sent.push(out);
+    for (const hook of all) { // as the Alerter does: the held-back alert first, then the event's own
+      for (const alert of [hook.digest(Number(item.ts)), hook.take(item)]) {
+        if (alert === null) continue;
+        const body = render(hook, alert);
+        const out = { event: index, hook: hook.name, body, headers: { ...hook.headers } };
+        if (hook.secret) out.signature = signature(hook.secret, vectors.clock, JSON.stringify(body));
+        sent.push(out);
+      }
     }
   });
   assert.deepEqual(sent.map(({ signature: _, ...rest }) => rest),
@@ -152,16 +153,53 @@ test("a host that isn't a hostname shows as a question mark, and Slack text is e
   assert.match(render(hook, routed).text, /on a&lt;b&gt;&amp;c \(/);
 });
 
-test("at most max_per_minute alerts, and the next says how many were held", () => {
+test("at most max_per_minute alerts, then one that names the rest", () => {
   const [hook] = hooks([{ name: "ops", url: "https://hooks.example.com/x", max_per_minute: 2, cooldown_sec: 0 }]);
   const sent = Array.from({ length: 10 }, (_, n) => hook.take(event(1000 + n, "198.51.100.1", { route: `r${n}` })));
   assert.equal(sent.filter(Boolean).length, 2);
-  const later = hook.take(event(1061, "198.51.100.1", { route: "r9" }));
-  assert.deepEqual([later.held_back, later.requests], [8, 2]);
-  assert.ok(summary(later).endsWith(" 8 other alerts held back by max_per_minute."));
-  assert.equal(hook.take(event(1062, "198.51.100.1", { route: "r8" })).held_back, 0);
+  for (let n = 0; n < 3; n++) assert.equal(hook.take(event(1020 + n, `198.51.100.${n + 2}`, { route: "r5" })), null);
+  assert.equal(hook.digest(1030), null, "the minute is still full");
+  const digest = hook.digest(1061);
+  assert.deepEqual([digest.route, digest.requests, digest.addresses, digest.held_back], ["r5", 4, 4, 7]);
+  assert.deepEqual(digest.also.map((attack) => attack.route), ["r2", "r3", "r4", "r6", "r7", "r8", "r9"]);
+  assert.ok(summary(digest).includes(" Also held back by max_per_minute: blocked 1 request to app.example.com on r2 "
+    + "(login-ip-pace) from 1 address; blocked 1 request"));
+  assert.equal(hook.digest(1062), null, "each held attack is named once");
+  const again = hook.take(event(1062, "198.51.100.1", { route: "r5" }));
+  assert.deepEqual([again.requests, again.held_back], [1, 0]);
   assert.throws(() => hooks([{ name: "a", url: "https://hooks.example.com/x", max_per_minute: 0 }]),
     /max_per_minute is a whole number of 1 or more/);
+});
+
+test("a flood of shadow and challenge alerts can't crowd out a block", () => {
+  const [hook] = hooks([{ name: "ops", url: "https://hooks.example.com/x", max_per_minute: 4, cooldown_sec: 0 }]);
+  const cheap = Array.from({ length: 20 }, (_, n) =>
+    hook.take(event(1000 + n, "198.51.100.1", { route: `r${n}`, verdict: "challenge", enforced: n % 2 === 0 })));
+  assert.equal(cheap.filter(Boolean).length, 2, "half the minute, for alerts that aren't blocks");
+  assert.notEqual(hook.take(event(1021, "198.51.100.9", { route: "login" })), null);
+  assert.notEqual(hook.take(event(1022, "198.51.100.9", { route: "reset", verdict: "hold" })), null);
+});
+
+test("a held attack counts once whatever its cooldown", () => {
+  const [hook] = hooks([{ name: "ops", url: "https://hooks.example.com/x", max_per_minute: 1 }]);
+  assert.notEqual(hook.take(event(1000, "198.51.100.1", { route: "r0" })), null);
+  for (let n = 0; n < 6; n++) assert.equal(hook.take(event(1001 + n, "198.51.100.1", { route: "r1" })), null);
+  assert.equal(hook.take(event(1010, "198.51.100.1", { route: "r2" })), null);
+  const digest = hook.digest(1061);
+  assert.deepEqual([digest.route, digest.requests, digest.held_back], ["r1", 6, 1]);
+});
+
+test("the alerter names held attacks with the next flagged request, or when digests() runs", async () => {
+  const [hook] = hooks([{ name: "ops", url: "https://hooks.example.com/x", format: "slack", max_per_minute: 1 }]);
+  const { fetch, sent } = fakeFetch(202);
+  const alerter = new Alerter([hook], { clock: () => 1061, fetch });
+  alerter.take(event(1000, "198.51.100.1", { route: "login" }));
+  alerter.take(event(1001, "198.51.100.1", { route: "reset" }));
+  assert.equal(alerter.digests(1030), 0);
+  assert.equal(alerter.digests(), 1);
+  await alerter.flush();
+  assert.equal(sent.length, 2);
+  assert.match(JSON.parse(sent[1].body).text, /app\.example\.com on reset \(login-ip-pace\)/);
 });
 
 test("a control character in a header stops the app", () => {

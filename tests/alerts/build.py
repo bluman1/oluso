@@ -23,6 +23,9 @@ SETTINGS = {"hooks": [
     {"name": "pager", "type": "webhook", "format": "pagerduty", "routing_key": "${PD_KEY}",
      "verdicts": ["block", "hold"], "shadow": False, "cooldown_sec": 600},
     {"name": "raw", "type": "jsonl", "path": "stdout", "routes": ["login"], "cooldown_sec": 0},
+    # One alert a minute: shadow and challenge alerts get none of their own, and the rest wait to be named together.
+    {"name": "capped", "type": "jsonl", "path": "stdout", "format": "slack", "max_per_minute": 1, "cooldown_sec": 0},
+    {"name": "capped-raw", "type": "jsonl", "path": "stdout", "max_per_minute": 1, "cooldown_sec": 0},
 ]}
 
 
@@ -54,15 +57,15 @@ def build() -> dict:
     hooks = load_alerts(SETTINGS, ENV.get)
     sent = []
     for index, item in enumerate(EVENTS):
-        for hook in hooks:
-            alert = hook.take(item)
-            if alert is None:
-                continue
-            body = render(hook, alert)
-            out = {"event": index, "hook": hook.name, "body": body, "headers": dict(hook.headers)}
-            if hook.secret:
-                out["signature"] = signature(hook.secret, CLOCK, dumps(body))
-            sent.append(out)
+        for hook in hooks:  # as the Alerter does: the held-back alert first, then the event's own
+            for alert in (hook.digest(float(item["ts"])), hook.take(item)):
+                if alert is None:
+                    continue
+                body = render(hook, alert)
+                out = {"event": index, "hook": hook.name, "body": body, "headers": dict(hook.headers)}
+                if hook.secret:
+                    out["signature"] = signature(hook.secret, CLOCK, dumps(body))
+                sent.append(out)
     return {"settings": SETTINGS, "env": ENV, "clock": CLOCK, "events": EVENTS, "sent": sent,
             "signature": {"secret": "secret-for-tests", "t": CLOCK, "body": '{"a":1,"text":"caf\u00e9"}',
                           "header": signature("secret-for-tests", CLOCK, '{"a":1,"text":"caf\u00e9"}'.encode())}}

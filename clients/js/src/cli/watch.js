@@ -157,7 +157,7 @@ function summaryAlert(blocks, hookName) {
     enforced: blocks.every((item) => item.enforced === true), requests: blocks.length,
     addresses: new Set(blocks.filter((item) => typeof item.ip === "string").map((item) => item.ip)).size,
     first_seen: stamps.reduce((a, b) => Math.min(a, b)), last_seen: stamps.reduce((a, b) => Math.max(a, b)),
-    held_back: 0, event: { ...latest },
+    held_back: 0, also: [], event: { ...latest },
   };
 }
 

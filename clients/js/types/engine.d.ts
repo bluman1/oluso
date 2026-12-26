@@ -502,6 +502,8 @@ export class Alerter {
   readonly failed: Record<string, number>;
   pending(): Promise<void> | null;
   flush(): Promise<void>;
+  /** Sends each hook's alert for the attacks it held back, if the minute has room. How many went. */
+  digests(now?: number): number;
   test(name?: string | null): Promise<Record<string, boolean>>;
 }
 

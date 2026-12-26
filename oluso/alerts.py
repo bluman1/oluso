@@ -4,8 +4,10 @@ The ALERTS setting lists hooks. A hook gets one alert per attack, not one per re
 a site, route, reason, and verdict sends an alert at once, and the matching requests after it are counted until the
 hook's cooldown_sec has passed. The next one after that sends an alert that carries the count and how many addresses
 the requests came from. A site is what the policy scopes counters to, so a sender that changes the Host header on each
-request is still one attack. A hook sends at most max_per_minute alerts a minute, and says how many it held back. A
-background thread sends them, so a slow or failing receiver never holds a request.
+request is still one attack. A hook sends at most max_per_minute alerts a minute, and alerts that aren't an enforced
+block or hold get at most half of that, so a flood of cheap ones can't crowd out a real block. Once the minute has room,
+one alert names the attacks it held back, most serious first. A background thread sends them, so a slow or failing
+receiver never holds a request.
 
     ALERTS = {"hooks": [
         {"name": "ops", "type": "webhook", "url": "${SLACK_WEBHOOK_URL}", "format": "slack"},
@@ -47,6 +49,10 @@ OCSF_VERSION = "1.10.0"
 SIGNATURE_HEADER = "X-Oluso-Signature"
 MAX_KEYS = 10_000  # attacks a hook keeps a count for; the oldest is dropped past this
 MAX_ADDRESSES = 1_000  # distinct addresses counted per alert
+MAX_HELD = 1_000  # held-back attacks a hook remembers by name; past this it counts them
+MAX_NAMED = 10  # held-back attacks one alert names besides its own
+DIGEST_EVERY = 10.0  # seconds between the sender thread's checks for held-back attacks
+SERIOUS = ("block", "hold")
 HOOK_FIELDS = {
     "name", "type", "url", "path", "format", "routing_key", "verdicts", "shadow", "hosts", "routes", "headers",
     "secret", "timeout_ms", "max_retries", "cooldown_sec", "max_per_minute",
@@ -125,7 +131,8 @@ class Hook:
         self.per_minute = int(_number(spec, "max_per_minute", 30, name, minimum=1, integer=True))
         self.attacks: "OrderedDict[tuple, list]" = OrderedDict()
         self.recent: "deque[float]" = deque()  # when this hook's last alerts went, for max_per_minute
-        self.held_back = 0
+        self.held: "OrderedDict[tuple, dict]" = OrderedDict()  # held-back attacks, and the last event of each
+        self.held_over = 0  # held-back attacks past MAX_HELD
 
     def wants(self, event: Mapping) -> bool:
         if event.get("verdict") not in self.verdicts:
@@ -159,21 +166,62 @@ class Hook:
             state[3].add(ip)
         if state[0] is not None and ts - state[0] < self.cooldown:
             return None
-        while self.recent and ts - self.recent[0] >= 60:
-            self.recent.popleft()
-        if len(self.recent) >= self.per_minute:
-            self.held_back += 1  # the attack keeps its count for its next alert
+        if not self._room(ts, _serious(key)):
+            if key not in self.held and len(self.held) >= MAX_HELD:
+                self.held.popitem(last=False)
+                self.held_over += 1
+            self.held[key] = dict(event)  # the attack keeps counting, and a later alert names it
             return None
         self.recent.append(ts)
-        alert = {
+        self.held.pop(key, None)
+        alert = self._alert(key, state, event)
+        state[:] = [ts, 0, None, set()]
+        return alert
+
+    def digest(self, now: float) -> Optional[dict]:
+        """Once the minute has room, one alert for the most serious attack held back, naming up to MAX_NAMED of the
+        others and counting the rest. None when nothing is held or the minute is still full."""
+        if not self.held or not self._room(now, True):
+            return None
+        self.recent.append(now)
+        ranked = sorted(self.held, key=lambda k: (not _serious(k), -self._state(k)[1]))
+        first, others = ranked[0], ranked[1:]
+        alert = self._alert(first, self._state(first), self.held[first])
+        alert["held_back"] = len(others) + self.held_over
+        alert["also"] = [self._brief(key) for key in others[:MAX_NAMED]]
+        for key in ranked:
+            if key in self.attacks:
+                self.attacks[key][:] = [now, 0, None, set()]
+        self.held.clear()
+        self.held_over = 0
+        return alert
+
+    def _room(self, ts: float, serious: bool) -> bool:
+        while self.recent and ts - self.recent[0] >= 60:
+            self.recent.popleft()
+        return len(self.recent) < (self.per_minute if serious else self.per_minute // 2)
+
+    def _state(self, key: tuple) -> list:
+        return self.attacks.get(key) or [None, 0, None, set()]
+
+    def _alert(self, key: tuple, state: list, event: Mapping) -> dict:
+        ts = float(event.get("ts") or 0)
+        return {
             "type": "oluso.alert", "version": VERSION, "hook": self.name, "site": key[0],
             "host": clean_host(event.get("host")), "route": key[1], "reason": key[2], "verdict": key[3],
-            "enforced": key[4], "requests": state[1], "addresses": len(state[3]), "first_seen": state[2],
-            "last_seen": ts, "held_back": self.held_back, "event": dict(event),
+            "enforced": key[4], "requests": state[1], "addresses": len(state[3]),
+            "first_seen": ts if state[2] is None else state[2], "last_seen": ts, "held_back": 0, "also": [],
+            "event": dict(event),
         }
-        state[:] = [ts, 0, None, set()]
-        self.held_back = 0
-        return alert
+
+    def _brief(self, key: tuple) -> dict:
+        alert = self._alert(key, self._state(key), self.held[key])
+        return {field: alert[field] for field in ("site", "host", "route", "reason", "verdict", "enforced",
+                                                   "requests", "addresses", "first_seen", "last_seen")}
+
+
+def _serious(key: tuple) -> bool:
+    return key[4] is True and key[3] in SERIOUS
 
 
 def _fill(value: str, lookup: Callable[[str], Optional[str]], where: str) -> str:
@@ -257,16 +305,25 @@ def _iso(ts: float) -> str:
     return time.strftime("%Y-%m-%dT%H:%M:%S", time.gmtime(seconds)) + f".{ms:03d}Z"
 
 
+def _what(attack: Mapping) -> str:
+    verb = _VERBS.get(attack["verdict"], "flagged")
+    verb = verb if attack["enforced"] else f"would have {verb}"
+    n, addresses = attack["requests"], attack["addresses"]
+    where = attack["host"] + (f" on {attack['route']}" if attack["route"] else "")
+    return (f"{verb} {n:,} request{'' if n == 1 else 's'} to {where} ({attack['reason']}) from {addresses:,} "
+            f"address{'' if addresses == 1 else 'es'}")
+
+
 def summary(alert: Mapping) -> str:
-    """One sentence a person reads in a chat or a pager."""
-    verb = _VERBS.get(alert["verdict"], "flagged")
-    verb = verb if alert["enforced"] else f"would have {verb}"
-    n, addresses = alert["requests"], alert["addresses"]
-    where = alert["host"] + (f" on {alert['route']}" if alert["route"] else "")
+    """What a person reads in a chat or a pager: one sentence, and the attacks held back with it."""
+    text = f"Oluso {_what(alert)} since {_clock_text(alert['first_seen'])}."
     held = alert.get("held_back") or 0
-    more = f" {held:,} other alert{'' if held == 1 else 's'} held back by max_per_minute." if held else ""
-    return (f"Oluso {verb} {n:,} request{'' if n == 1 else 's'} to {where} ({alert['reason']}) from "
-            f"{addresses:,} address{'' if addresses == 1 else 'es'} since {_clock_text(alert['first_seen'])}.{more}")
+    if held:
+        named = [_what(attack) for attack in alert.get("also") or []]
+        if held > len(named):
+            named.append(f"and {held - len(named):,} more" if named else f"{held:,} other attacks")
+        text += f" Also held back by max_per_minute: {'; '.join(named)}."
+    return text
 
 
 def _slack_text(text: str) -> str:
@@ -330,7 +387,7 @@ def test_alert(hook: Hook, now: float) -> dict:
     return {
         "type": "oluso.alert", "version": VERSION, "hook": hook.name, "site": "test.oluso.invalid",
         "host": "test.oluso.invalid", "route": None, "reason": "test", "verdict": "block", "enforced": False,
-        "requests": 1, "addresses": 1, "first_seen": now, "last_seen": now, "held_back": 0,
+        "requests": 1, "addresses": 1, "first_seen": now, "last_seen": now, "held_back": 0, "also": [],
         "event": {"ts": now, "reference": "test", "host": "test.oluso.invalid", "verdict": "block", "enforced": False,
                   "ip": "192.0.2.1", "signals": ["test"], "limits": []},
     }
@@ -370,13 +427,23 @@ class Alerter:
     def __call__(self, event: Mapping) -> None:
         try:
             site = self.site(event.get("host") or "") if self.site is not None else None
+            ts = float(event.get("ts") or self.clock())
             with self.lock:
-                alerts = [(hook, alert) for hook in self.hooks for alert in [hook.take(event, site)]
+                alerts = [(hook, alert) for hook in self.hooks for alert in (hook.digest(ts), hook.take(event, site))
                           if alert is not None]
             for item in alerts:
                 self._enqueue(item)
         except Exception:  # an alert must never break a decision
             log.exception("oluso: couldn't build an alert")
+
+    def digests(self, now: Optional[float] = None) -> int:
+        """Send each hook's alert for the attacks it held back, if the minute has room. How many went."""
+        now = self.clock() if now is None else now
+        with self.lock:
+            alerts = [(hook, alert) for hook in self.hooks for alert in [hook.digest(now)] if alert is not None]
+        for item in alerts:
+            self._enqueue(item)
+        return len(alerts)
 
     def _enqueue(self, item: Tuple[Hook, dict]) -> None:
         self._start()
@@ -400,7 +467,14 @@ class Alerter:
 
     def _run(self) -> None:
         while True:
-            item = self.queue.get()
+            try:
+                item = self.queue.get(timeout=DIGEST_EVERY)
+            except queue.Empty:  # quiet, so check for held-back attacks that no request will bring out
+                try:
+                    self.digests()
+                except Exception:
+                    log.exception("oluso: couldn't build an alert")
+                continue
             try:
                 if item is not None:
                     self.deliver(*item)

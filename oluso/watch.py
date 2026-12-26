@@ -94,7 +94,7 @@ def _summary_alert(blocks: List[dict], hook_name: str) -> dict:
         "reason": reason, "verdict": "block", "enforced": all(item.get("enforced") is True for item in blocks),
         "requests": len(blocks),
         "addresses": len({item.get("ip") for item in blocks if isinstance(item.get("ip"), str)}),
-        "first_seen": min(stamps), "last_seen": max(stamps), "held_back": 0,
+        "first_seen": min(stamps), "last_seen": max(stamps), "held_back": 0, "also": [],
         "event": dict(max(blocks, key=lambda i: i["ts"])),
     }
 

@@ -258,15 +258,59 @@ class AbuseTests(unittest.TestCase):
         alert = hook.take(build.event(1000.0, "198.51.100.1", route="a<b>&c"))
         self.assertIn("on a&lt;b&gt;&amp;c (", render(hook, alert)["text"])
 
-    def test_at_most_max_per_minute_alerts_and_the_next_says_how_many_were_held(self):
+    def test_at_most_max_per_minute_alerts_then_one_that_names_the_rest(self):
         (hook,) = hooks({"name": "ops", "url": "https://hooks.example.com/x", "max_per_minute": 2,
                          "cooldown_sec": 0})
         sent = [hook.take(build.event(1000.0 + n, "198.51.100.1", route=f"r{n}")) for n in range(10)]
         self.assertEqual(sum(alert is not None for alert in sent), 2)
-        later = hook.take(build.event(1061.0, "198.51.100.1", route="r9"))
-        self.assertEqual((later["held_back"], later["requests"]), (8, 2))
-        self.assertTrue(summary(later).endswith(" 8 other alerts held back by max_per_minute."))
-        self.assertEqual(hook.take(build.event(1062.0, "198.51.100.1", route="r8"))["held_back"], 0)
+        for n in range(3):  # r5 keeps going while it's held, so it leads the alert that names them
+            self.assertIsNone(hook.take(build.event(1020.0 + n, f"198.51.100.{n + 2}", route="r5")))
+        self.assertIsNone(hook.digest(1030.0), "the minute is still full")
+        digest = hook.digest(1061.0)
+        self.assertEqual((digest["route"], digest["requests"], digest["addresses"], digest["held_back"]),
+                         ("r5", 4, 4, 7))
+        self.assertEqual([attack["route"] for attack in digest["also"]], ["r2", "r3", "r4", "r6", "r7", "r8", "r9"])
+        self.assertIn(" Also held back by max_per_minute: blocked 1 request to app.example.com on r2 (login-ip-pace) "
+                      "from 1 address; blocked 1 request", summary(digest))
+        self.assertIsNone(hook.digest(1062.0), "each held attack is named once")
+        again = hook.take(build.event(1062.0, "198.51.100.1", route="r5"))
+        self.assertEqual((again["requests"], again["held_back"]), (1, 0))
+
+    def test_a_flood_of_shadow_and_challenge_alerts_cant_crowd_out_a_block(self):
+        (hook,) = hooks({"name": "ops", "url": "https://hooks.example.com/x", "max_per_minute": 4,
+                         "cooldown_sec": 0})
+        cheap = [hook.take(build.event(1000.0 + n, "198.51.100.1", route=f"r{n}", verdict="challenge",
+                                       enforced=n % 2 == 0)) for n in range(20)]
+        self.assertEqual(sum(alert is not None for alert in cheap), 2, "half the minute, for alerts that aren't blocks")
+        self.assertIsNotNone(hook.take(build.event(1021.0, "198.51.100.9", route="login")))
+        self.assertIsNotNone(hook.take(build.event(1022.0, "198.51.100.9", route="reset", verdict="hold")))
+
+    def test_a_held_attack_counts_once_whatever_its_cooldown(self):
+        (hook,) = hooks({"name": "ops", "url": "https://hooks.example.com/x", "max_per_minute": 1})
+        self.assertIsNotNone(hook.take(build.event(1000.0, "198.51.100.1", route="r0")))
+        for n in range(6):
+            self.assertIsNone(hook.take(build.event(1001.0 + n, "198.51.100.1", route="r1")))
+        self.assertIsNone(hook.take(build.event(1010.0, "198.51.100.1", route="r2")))
+        digest = hook.digest(1061.0)
+        self.assertEqual((digest["route"], digest["requests"], digest["held_back"]), ("r1", 6, 1))
+
+    def test_the_sender_names_held_attacks_without_another_request(self):
+        (hook,) = hooks({"name": "ops", "url": "https://hooks.example.com/x", "format": "slack", "max_per_minute": 1})
+        now = [1000.0]
+        opener = Opener(202)
+        with mock.patch("oluso.alerts.DIGEST_EVERY", 0.02):
+            alerter = Alerter([hook], clock=lambda: now[0], opener=opener, sleep=lambda s: None)
+            alerter(build.event(1000.0, "198.51.100.1", route="login"))
+            alerter(build.event(1001.0, "198.51.100.1", route="reset"))
+            self.assertTrue(alerter.flush(5))
+            now[0] = 1061.0
+            for _ in range(250):
+                if len(opener.sent) == 2:
+                    break
+                threading.Event().wait(0.02)
+        texts = [json.loads(request.data)["text"] for request in opener.sent]
+        self.assertEqual(len(texts), 2)
+        self.assertIn("app.example.com on reset (login-ip-pace)", texts[1])
 
     def test_a_control_character_in_a_header_stops_the_app(self):
         for spec, env in (({"headers": {"Authorization": "${TOKEN}"}}, {"TOKEN": "t\r\nX-Injected: 1"}),
