@@ -62,7 +62,9 @@ _ADDR_PORT_OPTIONAL = r"(?P<ip>[0-9A-Fa-f:.]+)(?: port (?P<port>\d+))?"
 _WHO = r"(?P<who>authenticating|invalid) user (?P<user>.*)"
 
 _TAIL = r"(?: ssh2(?:: .*)?)?"  # after the address: the protocol, then what sshd adds, such as the key's fingerprint
-_PATTERNS_TEXT = (  # (kind, whether the line closes the connection, pattern)
+# (kind, whether the line closes the connection, pattern). A None kind closes it and adds nothing: sshd follows it with
+# the line that says whether the client had tried to sign in.
+_PATTERNS_TEXT = (
     ("invalid", False, r"Invalid user (?P<user>.*) from " + _ADDR_PORT_OPTIONAL),
     ("failed", False, r"Failed (?P<method>\S+) for (?P<invalid>invalid user )?(?P<user>.*) from " + _ADDR_PORT_OPTIONAL
      + _TAIL),
@@ -82,13 +84,13 @@ _PATTERNS_TEXT = (  # (kind, whether the line closes the connection, pattern)
     ("left", True, r"Unable to negotiate with " + _ADDR + r": no matching .*"),
     ("left", True, r"Connection (?:closed|reset) by " + _ADDR + r"(?: \[preauth\])?"),
     ("left", True, r"Disconnected from " + _ADDR + r"(?: \[preauth\])?"),
-    ("left", True, r"Received disconnect from " + _ADDR + r":\d+: .*"),
+    (None, True, r"Received disconnect from " + _ADDR + r":\d+: .*"),
     ("left", True, r"Timeout before authentication for " + _ADDR),
     ("left", True, r"Did not receive identification string from " + _ADDR_PORT_OPTIONAL),
 )
 # Each pattern twice: taking the client's text greedily finds the last address that fits, and lazily the first. When
 # the two disagree, the line reads two ways, and the reader can't tell which address sshd wrote.
-_PATTERNS: Tuple[Tuple[str, bool, "re.Pattern[str]", "re.Pattern[str]"], ...] = tuple(
+_PATTERNS: Tuple[Tuple[Optional[str], bool, "re.Pattern[str]", "re.Pattern[str]"], ...] = tuple(
     (kind, closes, re.compile(text), re.compile(text.replace(".*", ".*?"))) for kind, closes, text in _PATTERNS_TEXT)
 
 
@@ -105,19 +107,27 @@ class SshEvent:
 
 
 class _Connection:
-    __slots__ = ("counted", "failed", "probe", "left", "accepted", "last", "closed")
+    __slots__ = ("counted", "failed", "probe", "left", "accepted", "last", "closed_at", "seen", "pid")
 
     def __init__(self):
-        self.counted = self.failed = 0
-        self.probe = self.left = self.accepted = self.closed = False
+        self.counted = self.failed = self.seen = 0
+        self.probe = self.left = self.accepted = False
         self.last = 0.0
+        self.closed_at: Optional[float] = None
+        self.pid = ""
 
-    def starts_anew(self, ts: float, closes: bool) -> bool:
-        """Whether a line at ts, from the same address and port, belongs to a later connection. A client can use a
-        port again once its connection has closed, and one that hasn't signed in can't still be connected past
-        GRACE."""
-        if self.closed:
-            return not closes or ts - self.last > TRAILING
+    def starts_anew(self, ts: float, closes: int, pid: str) -> bool:
+        """Whether a line at ts, from the same address and port, belongs to a later connection. closes is the line's
+        bit in seen when it closes the connection, and 0 when it doesn't.
+
+        sshd runs a process for each connection, and writes every line before sign-in from it; the session after a
+        sign-in writes from another. A client can use a port again once its connection has closed: a connection's
+        closing lines come within TRAILING seconds of the first, each once. One that hasn't signed in can't still be
+        connected past GRACE."""
+        if pid and self.pid and pid != self.pid and not self.accepted:
+            return True
+        if self.closed_at is not None:
+            return not closes or bool(self.seen & closes) or ts - self.closed_at > TRAILING
         return not self.accepted and ts - self.last > GRACE
 
 
@@ -157,7 +167,7 @@ class Reader:
         found = self._split(line.strip())
         if found is None:
             return []
-        ts, host, msg = found
+        ts, host, msg, pid = found
         self.sshd_lines += 1
         repeated = _REPEATED.fullmatch(msg)
         times = 1
@@ -165,11 +175,12 @@ class Reader:
             msg, times = repeated["msg"], min(int(repeated["n"]), 1000)
         out: List[SshEvent] = []
         for _ in range(times):
-            out += self._message(ts, host, msg)
+            out += self._message(ts, host, msg, pid)
         return out
 
-    def _split(self, line: str) -> Optional[Tuple[float, str, str]]:
-        """The time, host, and message of an sshd line, or None for any other line."""
+    def _split(self, line: str) -> Optional[Tuple[float, str, str, str]]:
+        """The time, host, message, and process id (or an empty string) of an sshd line, or None for any other
+        line."""
         if line.startswith("{"):
             return self._journal(line)
         match = _CLASSIC.fullmatch(line)
@@ -178,7 +189,7 @@ class Reader:
                 return None
             ts = self._classic_time(MONTHS[match["mon"]], int(match["day"]), int(match["h"]), int(match["m"]),
                                     int(match["s"]))
-            return None if ts is None else (ts, _host(match["host"]), match["msg"])
+            return None if ts is None else (ts, _host(match["host"]), match["msg"], match["pid"] or "")
         match = _ISO.fullmatch(line)
         if match is None or match["prog"] not in PROGRAMS:
             return None
@@ -191,17 +202,19 @@ class Reader:
         zone = _zone(match["zone"])
         stamp = stamp.replace(tzinfo=zone) if zone is not None else (
             stamp.replace(tzinfo=self.tz) if self.tz is not None else stamp)
-        return stamp.timestamp(), _host(match["host"]), match["msg"]
+        return stamp.timestamp(), _host(match["host"]), match["msg"], match["pid"] or ""
 
-    def _journal(self, line: str) -> Optional[Tuple[float, str, str]]:
-        """One record of journalctl -o json."""
+    def _journal(self, line: str) -> Optional[Tuple[float, str, str, str]]:
+        """One record of journalctl -o json. Fields that start with _ are journald's own, from the kernel: any user can
+        name a program sshd, but only root's processes write as user 0, and sshd writes as root."""
         try:
             record = json.loads(line)
         except ValueError:
             return None
         if not isinstance(record, dict):
             return None
-        # _COMM is the program journald saw write the record; SYSLOG_IDENTIFIER is whatever name the writer gave.
+        if record.get("_UID", "0") != "0":
+            return None
         if (record.get("_COMM") or record.get("SYSLOG_IDENTIFIER")) not in PROGRAMS:
             return None
         message = record.get("MESSAGE")
@@ -210,7 +223,8 @@ class Reader:
         stamp = record.get("__REALTIME_TIMESTAMP")
         if not isinstance(message, str) or not isinstance(stamp, str) or not stamp.isdigit():
             return None
-        return int(stamp) / 1_000_000, _host(record.get("_HOSTNAME")), message
+        pid = record.get("_PID")
+        return int(stamp) / 1_000_000, _host(record.get("_HOSTNAME")), message, pid if isinstance(pid, str) else ""
 
     def _classic_time(self, month: int, day: int, hour: int, minute: int, second: int) -> Optional[float]:
         if self.year is None:
@@ -225,24 +239,29 @@ class Reader:
             return None
         return (stamp.replace(tzinfo=self.tz) if self.tz is not None else stamp).timestamp()
 
-    def _connection(self, key: Optional[tuple], ts: float, closes: bool) -> _Connection:
+    def _connection(self, key: Optional[tuple], ts: float, closes: int, pid: str) -> _Connection:
         if key is None:  # no port: each line stands alone
             return _Connection()
         conn = self.connections.get(key)
-        if conn is None or conn.starts_anew(ts, closes):
+        if conn is None or conn.starts_anew(ts, closes, pid):
             conn = self.connections[key] = _Connection()
         self.connections.move_to_end(key)
         while len(self.connections) > self.max_connections:
             self.connections.popitem(last=False)
-        conn.last, conn.closed = ts, conn.closed or closes
+        conn.last = ts
+        conn.pid = conn.pid or pid
+        if closes:
+            conn.seen |= closes
+            if conn.closed_at is None:
+                conn.closed_at = ts
         return conn
 
-    def _message(self, ts: float, host: str, msg: str) -> List[SshEvent]:
+    def _message(self, ts: float, host: str, msg: str, pid: str = "") -> List[SshEvent]:
         for prefix in ("error: ", "fatal: "):
             if msg.startswith(prefix):
                 msg = msg[len(prefix):]
                 break
-        for kind, closes, pattern, lazily in _PATTERNS:
+        for n, (kind, closes, pattern, lazily) in enumerate(_PATTERNS):
             match = pattern.fullmatch(msg)
             if match is None:
                 continue
@@ -255,7 +274,9 @@ class Reader:
             except ValueError:
                 return []  # a name, which reverse DNS lets a client choose
             port = int(match["port"]) if match["port"] else None
-            conn = self._connection((host, ip, port) if port is not None else None, ts, closes)
+            conn = self._connection((host, ip, port) if port is not None else None, ts, 1 << n if closes else 0, pid)
+            if kind is None:
+                return []
             groups = match.groupdict()
             event = dict(ts=ts, host=host, ip=ip, port=port)
             if kind == "accepted":

@@ -216,12 +216,47 @@ class ReaderTests(unittest.TestCase):
                 fh.write(text.encode())
             self.assertEqual(list(sshd.read_events(sshd.open_lines(path), year=2026, tz=UTC)), [])
 
-    def test_a_journal_record_another_program_wrote_as_sshd_is_ignored(self):
+    def test_a_journal_record_only_counts_when_root_wrote_it(self):
         record = {"__REALTIME_TIMESTAMP": "1798279200000000", "_HOSTNAME": "web2", "SYSLOG_IDENTIFIER": "sshd",
-                  "_COMM": "logger", "MESSAGE": "Invalid user a from 198.51.100.7 port 1"}
+                  "_COMM": "logger", "_UID": "0", "MESSAGE": "Invalid user a from 198.51.100.7 port 1"}
         self.assertEqual(read(json.dumps(record)), [])
-        record["_COMM"] = "sshd-session"
+        record.update(_COMM="sshd", _UID="1000")  # any user can name a program sshd
+        self.assertEqual(read(json.dumps(record)), [])
+        record.update(_COMM="sshd-session", _UID="0")
         self.assertEqual(len(read(json.dumps(record))), 1)
+
+    def test_a_new_sshd_process_on_the_same_port_is_a_new_connection(self):
+        ip = "203.0.113.5"
+        events = read(
+            line("2026-12-26 10:00:01", f"Invalid user a from {ip} port 40000", pid=1),
+            line("2026-12-26 10:00:01", f"Connection closed by invalid user a {ip} port 40000 [preauth]", pid=1),
+            line("2026-12-26 10:00:02", f"Connection closed by authenticating user root {ip} port 40000 [preauth]",
+                 pid=2),
+            line("2026-12-26 10:00:03", f"Connection closed by {ip} port 40000 [preauth]", pid=3))
+        self.assertEqual([(e.kind, e.user) for e in events], [("attempt", "a"), ("attempt", "root"), ("left", "")])
+
+    def test_closing_lines_chained_on_one_port_each_count(self):
+        ip = "203.0.113.5"
+        bye, closed, gone = (f"Received disconnect from {ip} port 40000:11: Bye Bye [preauth]",
+                             f"Connection closed by {ip} port 40000 [preauth]",
+                             f"Disconnected from {ip} port 40000 [preauth]")
+        # Without process ids. A connection's closing lines come within TRAILING seconds of its first, each once: so
+        # a line at 6 seconds is a new connection, though it came 3 seconds after the last, and so is the same line
+        # again at 8.
+        sent = [(0, bye), (3, closed), (6, gone), (8, gone)]
+        lines = [json.dumps({"_HOSTNAME": "web2", "SYSLOG_IDENTIFIER": "sshd", "MESSAGE": text,
+                             "__REALTIME_TIMESTAMP": str(int((at("2026-12-26 10:00:00") + n) * 1_000_000))})
+                 for n, text in sent]
+        self.assertEqual([e.kind for e in read(*lines)], ["left", "left", "left"])
+
+    def test_a_received_disconnect_waits_for_the_line_that_says_what_the_client_did(self):
+        ip = "203.0.113.5"
+        events = read(
+            line("2026-12-26 10:00:01", f"Received disconnect from {ip} port 40000:11: Bye Bye [preauth]"),
+            line("2026-12-26 10:00:01", f"Disconnected from authenticating user root {ip} port 40000 [preauth]"),
+            line("2026-12-26 10:00:02", f"Received disconnect from {ip} port 40001:11: Bye Bye [preauth]", pid=5),
+            line("2026-12-26 10:00:02", f"Disconnected from {ip} port 40001 [preauth]", pid=5))
+        self.assertEqual([(e.kind, e.port) for e in events], [("attempt", 40000), ("left", 40001)])
 
     def test_connections_are_forgotten_past_the_limit(self):
         reader = sshd.Reader(year=2026, tz=UTC, max_connections=2)
