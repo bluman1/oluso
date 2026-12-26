@@ -77,6 +77,7 @@ works](how-it-works.md#the-request) lists what Oluso reads.
 | `content` | Publishers and communities | Article scraping, comment spam, and newsletter sign-up abuse. |
 | `wordpress` | WordPress sites | Password guessing, reset email floods, comment spam, XML-RPC, and author lists. The paths WordPress serves its readers, and the files its plugins and themes load, don't count as scanning. |
 | `woocommerce` | WooCommerce stores | Everything in `wordpress`, plus card testing at the classic checkout, the checkout block, and saved cards, and the store's own sign-in form. |
+| `ssh` | Servers that take SSH sign-ins | Password and key guessing, usernames the server doesn't have, one name tried from many addresses, scanners, and anything that isn't an SSH client. It reads the server's sign-in log: see [Server sign-in logs](server-logs.md). |
 
 ## Sign-in forms nobody named
 

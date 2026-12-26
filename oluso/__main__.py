@@ -11,6 +11,7 @@
     python -m oluso dashboard app.log [--policy policy.json] [--before old-policy.json] [--out oluso-dashboard.html]
     python -m oluso alert app.log [--since 15m] [--min 100] [--hooks alerts.json]
     python -m oluso blocklist app.log [--min-blocks 50] [--format plain|cloudflare|nginx|ipset]
+    python -m oluso ssh /var/log/auth.log --policy ssh-policy.json [--follow] [--hooks alerts.json]
     python -m oluso.replay ...        (see oluso/replay.py)
     python -m oluso.money ...         (see oluso/money.py)
 """
@@ -22,16 +23,17 @@ import os
 import sys
 from typing import Optional, Sequence
 
-from . import customize, dashboard, discover, paths, watch
+from . import customize, dashboard, discover, paths, sshd, watch
 from .policy import PolicyError, load_policy
 from .rulepack import RulepackError, load_rulepack
-from .templates import TEMPLATES, template
+from .templates import SERVER_TEMPLATES, TEMPLATES, template
 
 
 def _init(args) -> int:
     if args.list:
-        width = max(len(name) for name in TEMPLATES)
-        for name, (summary, _) in TEMPLATES.items():
+        listed = {**TEMPLATES, **SERVER_TEMPLATES}
+        width = max(len(name) for name in listed)
+        for name, (summary, _) in listed.items():
             print(f"{name.ljust(width)}  {summary}")
         return 0
     if not args.template:
@@ -145,7 +147,8 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     sub = parser.add_subparsers(dest="command", required=True)
     init = sub.add_parser("init", help="write a starter policy from the app's routes, or from a template")
     init.add_argument("--dir", default=".", help="the app's folder; the current one when left out")
-    init.add_argument("--template", choices=list(TEMPLATES), help="start from this template instead of the app")
+    init.add_argument("--template", choices=list(TEMPLATES) + list(SERVER_TEMPLATES),
+                      help="start from this template instead of the app")
     init.add_argument("--list", action="store_true", help="list the templates")
     init.add_argument("--out", help="file to write: oluso-policy.json for an app, standard output for a template")
     init.add_argument("--rulepack", help="also write a rule pack for your own rules to this file")
@@ -181,6 +184,8 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     dashboard.add_options(sub.add_parser("dashboard", help="write a page that shows what Oluso decided, from its logs"))
     watch.add_alert_options(sub.add_parser("alert", help="say how many requests Oluso flagged, and exit 3 past a level"))
     watch.add_blocklist_options(sub.add_parser("blocklist", help="list the networks Oluso blocked most, for a firewall"))
+    sshd.add_options(sub.add_parser("ssh", help="judge a server's SSH sign-in log, and write an event line for each "
+                                                "flagged try"))
     args = parser.parse_args(argv)
     if args.command == "init":
         return _init(args)
@@ -189,7 +194,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     run = {"test": customize.test_command, "contribute": customize.contribute_command,
            "update": customize.update_command, "paths": paths.learn_command,
            "dashboard": dashboard.command, "alert": watch.alert_command,
-           "blocklist": watch.blocklist_command}[args.command]
+           "blocklist": watch.blocklist_command, "ssh": sshd.command}[args.command]
     try:
         return run(args)
     except (ValueError, OSError) as exc:  # PolicyError and RulepackError are ValueErrors

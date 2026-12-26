@@ -5,6 +5,9 @@ gift card guessing, scraping, spam, fake sign-ups, SMS pumping, held stock, scan
 plain rules, counters, and a policy file written for the app's own routes. Nothing in the request path calls a model
 or an outside service, and the same request with the same state always gets the same verdict, with its reasons.
 
+The same engine also reads the sign-in log on a Linux server, where it stops SSH password and key guessing: see
+[Server sign-in logs](docs/server-logs.md).
+
 It came out of a nine-day attack on five production services in December 2026. The tests replay what that attacker
 did: rotating proxy networks, forged browser headers, password sprays spread across hundreds of addresses, webhooks
 aimed at cloud metadata, and SQL injection probes. Licensed under Apache 2.0.
@@ -45,6 +48,7 @@ other language asks the sidecar, a small Oluso server that runs beside it.
 | Go with `net/http`, Go 1.22 or newer | Middleware that asks the sidecar | `clients/go` | [Go](clients/go/README.md) |
 | Any other language | The app asks the sidecar's HTTP API before and after each request | The sidecar | [API](docs/adapters.md#check-and-record-api) |
 | An app you can't change, behind nginx, Caddy, Traefik, or Envoy | The proxy asks the sidecar about each request | The sidecar | [Reverse proxy](docs/adapters.md#reverse-proxy) |
+| A Linux server's SSH sign-ins | Reads the log sshd writes, and feeds a firewall list | `python -m oluso ssh` | [Server sign-in logs](docs/server-logs.md) |
 
 Web pages and mobile apps that call a protected API add a client that answers challenges for them:
 [`clients/browser`](clients/browser/README.md) wraps `fetch`, and [`clients/mobile`](clients/mobile/README.md) has
@@ -472,7 +476,8 @@ account name.
 | `npx oluso-shield dashboard LOG` or `python -m oluso dashboard LOG` | Writes `oluso-dashboard.html`, one page that shows the log's events by time, route, reason, and source. `--policy` adds each route's mode, and `--before` what changed since an earlier policy. See [The dashboard](docs/dashboard.md). |
 | `npx oluso-shield alert LOG --since 15m --min 100` or `python -m oluso alert ...` | Counts what Oluso flagged and exits with 3 when the blocks reach `--min`, for a scheduled alert in shadow mode. `--hooks` sends it through `ALERTS` hooks, and `--test --hooks FILE` checks them. See [Alerts and blocklists](docs/alerts-and-blocklists.md). |
 | `npx oluso-shield blocklist LOG --min-blocks 50 --format cloudflare` or `python -m oluso blocklist ...` | Lists the networks Oluso blocked most, for an edge firewall: `plain`, `cloudflare`, `nginx`, or `ipset`. |
-| `python -m oluso.replay LOGS --policy oluso-policy.json` | Replays access logs through the policy. |
+| `python -m oluso ssh /var/log/auth.log --policy ssh-policy.json` | Judges a server's SSH sign-in log and writes an event line for each flagged try. `--follow` keeps reading, and `--hooks` sends alerts. See [Server sign-in logs](docs/server-logs.md). |
+| `python -m oluso.replay LOGS --policy oluso-policy.json` | Replays access logs through the policy. `--format sshd` replays SSH sign-in logs. |
 | `python -m oluso.money EVENTS --rules money.json` | Replays deposits and payouts through the money rules. See [Money rules](docs/money.md). |
 | `python -m oluso.contrib.forward_auth --settings sidecar.json` | Runs the sidecar on `127.0.0.1:9180`. `--port` and `--host` change it. |
 
@@ -535,6 +540,7 @@ cookie, so use one of them where you can.
 | [The dashboard](docs/dashboard.md) | The page `dashboard` builds from the event log, and how to get the log from each platform. |
 | [Alerts and blocklists](docs/alerts-and-blocklists.md) | Alerts the app sends to Slack, PagerDuty, a SIEM, a webhook, or a file; a scheduled alert over the log; and a firewall list of the networks Oluso blocked most. |
 | [Starter policies](docs/templates.md) | What each template covers, and what the app reports to it. |
+| [Server sign-in logs](docs/server-logs.md) | SSH sign-in guessing on Linux servers, read from the log sshd writes, and the firewall list that stops it. |
 | [Customizing](docs/customizing.md) | Your own rules, overrides, and how shared rule updates wait for review. |
 | [Attacks spread over many addresses](docs/spread-attacks.md) | Five opt-in rules for attacks that no single address gives away. |
 | [Money rules](docs/money.md) | Flags on deposits and payouts, for apps that hold balances. |

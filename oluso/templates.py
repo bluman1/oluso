@@ -968,6 +968,68 @@ def _compose(name: str, summary: str, *parts: dict, setup: str = _SETUP, session
     return data
 
 
+def ssh() -> dict:
+    """A server's SSH sign-ins, as python -m oluso ssh reads them from its log (see oluso.sshd). It stands alone: none
+    of the web limits apply to a sign-in log."""
+    return {
+        "version": "ssh-template-1",
+        "description": "For a server that takes SSH sign-ins: password and key guessing, usernames tried from many "
+                       "addresses, scanners, and anything that isn't an SSH client. Starts in shadow mode. Run "
+                       "python -m oluso ssh on the server's sign-in log and read its events for a day, then turn "
+                       "its blocks into a firewall list with python -m oluso blocklist.",
+        "mode": "shadow",
+        "address_flag_verdict": "block",
+        "decoy_flag_ttl": 86400,
+        "keys": {"user": {}},
+        "outcomes": {"unknown_user": "failure"},
+        "global_limits": [],
+        "routes": [
+            _route("ssh-sign-in", "/ssh/attempt", "ssh_sign_in", "A try to sign in that failed, with a password "
+                   "or a key.", methods=(), kind="machine"),
+            _route("ssh-accepted", "/ssh/accepted", "ssh_accepted", "A sign-in sshd accepted.", methods=(),
+                   kind="machine"),
+            _route("ssh-probe", "/ssh/probe", "default", "Something that isn't an SSH client, such as a web "
+                   "request sent to the SSH port, or a connection that broke the protocol. The address is "
+                   "blocked for a day.", methods=(), kind="machine", decoy=True),
+            _route("ssh-left", "/ssh/left", "ssh_left", "A connection that closed before it tried to sign in: a "
+                   "port scanner, or a tool that reads the server's host keys.", methods=(), kind="machine"),
+        ],
+        "actions": {
+            "default": {"description": "Every route no other action covers.", "challenge_at": 60,
+                        "block_at": 100},
+            "ssh_sign_in": {
+                "description": "Failed sign-ins. Each limit stops the try that goes past it, and those after.",
+                "challenge_at": 60, "block_at": 100,
+                "limits": [
+                    _limit("ssh-unknown-user", "ip", 1, 86400, "A try for a user the server doesn't have. One is "
+                           "let through, for a typo; the next try from that address, for any user, is stopped "
+                           "for a day.", outcome="unknown_user", verdict="block", flag_ttl=86400),
+                    _limit("ssh-guessing", "ip", 5, 600, "Five failed sign-ins from one address in ten minutes. "
+                           "The address is stopped for an hour, and longer when it comes back.", outcome="failure",
+                           verdict="block", flag_ttl=3600),
+                    _limit("ssh-slow-guessing", "ip", 10, 86400, "Ten failed sign-ins from one address in a day, "
+                           "spaced out to stay under the ten minute limit.", outcome="failure", verdict="block",
+                           flag_ttl=86400),
+                    _limit("ssh-user-spray", "user", 20, 3600, "Failed sign-ins for one user from twenty "
+                           "addresses in an hour: many machines trying one name. Tries for that user are stopped "
+                           "while it lasts. Its accepted sign-ins are not.", distinct="ip", outcome="failure",
+                           verdict="block"),
+                ],
+            },
+            "ssh_accepted": {"description": "Accepted sign-ins. Oluso stops none of them. One from an address it "
+                                            "blocked is flagged, because that sender got in or the firewall list "
+                                            "is out of date.", "challenge_at": 60, "block_at": 100},
+            "ssh_left": {
+                "description": "Connections that closed before they tried to sign in.",
+                "challenge_at": 60, "block_at": 100,
+                "limits": [_limit("ssh-connect-and-leave", "ip", 10, 3600, "Ten connections from one address in "
+                                  "an hour that close before they try to sign in: a scanner.", verdict="block",
+                                  flag_ttl=3600)],
+            },
+        },
+    }
+
+
 def _accounts(verified: bool = False) -> Tuple[dict, ...]:
     return sign_in(), password_reset(), sign_up(verified=verified)
 
@@ -1016,7 +1078,13 @@ TEMPLATES: Dict[str, Tuple[str, Callable[[], dict]]] = {
         session_keys=WORDPRESS_SESSIONS + WOOCOMMERCE_SESSIONS)),
 }
 
+# Templates for what a server's logs show, not a web app's routes. They share the policy language and none of the web
+# pieces, so they're kept apart from the templates for each kind of business.
+SERVER_TEMPLATES: Dict[str, Tuple[str, Callable[[], dict]]] = {
+    "ssh": ("Servers: SSH password and key guessing, scanners, and usernames tried from many addresses.", ssh),
+}
+
 
 def template(name: str) -> dict:
     """A fresh copy of a template's policy, ready to save as JSON."""
-    return copy.deepcopy(TEMPLATES[name][1]())
+    return copy.deepcopy((TEMPLATES.get(name) or SERVER_TEMPLATES[name])[1]())

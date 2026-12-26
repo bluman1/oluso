@@ -30,9 +30,13 @@ from .store import MemoryStore
 
 @dataclass(frozen=True)
 class Entry:
+    """One request and what came of it. keys and outcome are what an app would name for it, when the log says: an
+    SSH sign-in log gives the username and whether the try failed (see oluso.sshd)."""
     ts: float
     req: Request
     status: int
+    keys: Optional[Mapping[str, str]] = None
+    outcome: Optional[str] = None
 
 
 def _first(value) -> str:
@@ -321,7 +325,12 @@ def replay(log_paths: Sequence[str], policy: Union[str, Mapping, Policy],
     rulepack = rulepack if isinstance(rulepack, Rulepack) else load_rulepack(rulepack)
     label_list = load_labels(labels) if labels is not None else []
     read_stats: dict = {}
-    if entries is None:
+    if entries is None and fmt == "sshd":
+        from . import sshd
+        entries = sshd.entries(log_paths, policy, year=caddy_options.get("year"), tz=caddy_options.get("tz"),
+                               stats=read_stats)
+    elif entries is None:
+        caddy_options = {k: v for k, v in caddy_options.items() if k not in ("year", "tz")}
         entries = read_logs(log_paths, fmt=fmt, host=host, stats=read_stats, **caddy_options)
     entries = list(entries)
     from_table = 0
@@ -360,8 +369,8 @@ def replay(log_paths: Sequence[str], policy: Union[str, Mapping, Policy],
     for entry, seen_as in zip(entries, judged):
         # Labels match the request as logged; the engine judges it as the (possibly disguised) attacker sent it.
         clock["now"] = entry.ts
-        decision = engine.decide(seen_as.req)
-        engine.record_outcome(seen_as.req, decision, entry.status)
+        decision = engine.decide(seen_as.req, keys=entry.keys)
+        engine.record_outcome(seen_as.req, decision, entry.status, outcome=entry.outcome, keys=entry.keys)
         total += 1
         by_host[entry.req.host][decision.verdict] += 1
         reasons = _reason_keys(decision)
@@ -495,7 +504,9 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     parser.add_argument("--policy", required=True)
     parser.add_argument("--rulepack", help="rule pack file; the default pack that ships with Oluso when left out")
     parser.add_argument("--labels")
-    parser.add_argument("--format", choices=("auto", "caddy", "nginx"), default="auto")
+    parser.add_argument("--format", choices=("auto", "caddy", "nginx", "sshd"), default="auto",
+                        help="sshd for SSH sign-in logs: auth.log, secure, or journalctl output")
+    parser.add_argument("--year", type=int, help="for sshd: the year of the first line, for syslog lines without one")
     parser.add_argument("--host", default="", help="host name for nginx logs, which don't record it")
     parser.add_argument("--client-ip-header", default="cf-connecting-ip")
     parser.add_argument("--country-header", default="cf-ipcountry")
@@ -510,7 +521,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     report = replay(args.logs, args.policy, args.rulepack, args.labels, show_ips=args.show_ips, fmt=args.format,
                     host=args.host, disguise=args.disguise, client_ip_header=args.client_ip_header.lower(),
                     country_header=args.country_header.lower(), asn_header=args.asn_header.lower(),
-                    asn_table=args.asn_table)
+                    asn_table=args.asn_table, year=args.year)
     if args.json:
         json.dump(report, sys.stdout, indent=2, default=str)
         sys.stdout.write("\n")

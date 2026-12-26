@@ -7,7 +7,7 @@ import unittest
 
 from oluso import policy, rulepack, rules
 from oluso.customize import new_pack
-from oluso.templates import TEMPLATES, template
+from oluso.templates import SERVER_TEMPLATES, TEMPLATES, template
 from tests.helpers import ROOT
 
 SCHEMAS = os.path.join(ROOT, "oluso", "schema")
@@ -99,7 +99,7 @@ class SchemaTests(unittest.TestCase):
         self.assertFalse(field.search("colour"))
 
     def test_every_template_and_example_and_shipped_pack_fits_its_schema(self):
-        files = [("policy", template(name)) for name in TEMPLATES] + [("rulepack", new_pack())]
+        files = [("policy", template(name)) for name in (*TEMPLATES, *SERVER_TEMPLATES)] + [("rulepack", new_pack())]
         for kind, pattern in (("policy", "examples/policy*.json"), ("rulepack", "examples/rulepack*.json"),
                               ("rulepack", "oluso/rulepacks/**/*.json"),
                               ("policy", "scripts/proxy-check/cfg/policy.json")):
