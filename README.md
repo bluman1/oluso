@@ -24,6 +24,7 @@ runs, follow [AGENTS.md](AGENTS.md).
 - [Common mistakes](#common-mistakes)
 - [Reference](#reference)
 - [Results on the December 2026 attack](#results-on-the-december-2026-attack)
+- [Results on SSH sign-in logs](#results-on-ssh-sign-in-logs)
 - [What Oluso doesn't do](#what-oluso-doesnt-do)
 - [Repository map](#repository-map)
 
@@ -590,6 +591,26 @@ looks for attack payloads in each request on its own, so ordinary sign-in tries 
 too many addresses, pass it.
 [Effectiveness](docs/effectiveness.md#other-detectors-on-the-real-traffic) has every group.
 
+## Results on SSH sign-in logs
+
+Replayed against 34.8 days of SSH sign-in logs from two production Linux servers that accept only keys, with Oluso's
+`ssh` template, Fail2ban 1.1.1, and CrowdSec 1.8.3 at their default settings. An address that signed in is good. One
+that never did is clearly unwanted when it sent something that isn't SSH, tried a username the server doesn't have,
+or tried 3 times or more.
+
+| Two servers | Oluso | Fail2ban, default mode | Fail2ban, aggressive mode | CrowdSec |
+|---|---|---|---|---|
+| Clearly unwanted addresses banned, Server A (166) | 115 | 21 | 37 | 21 |
+| Clearly unwanted addresses banned, Server B (184) | 122 | 23 | 31 | 26 |
+| Good addresses banned, Server A (213) and Server B (3) | 0 and 0 | 0 and 0 | 212 and 2 | 0 and 0 |
+| Connections before an address's first ban, median | 2 and 2 | 82 and 6 | 5 and 5 | 7 and 6 |
+
+In its default mode, Fail2ban doesn't count a refused key or a connection closed before sign-in as a failure, and on
+a server that takes only keys most tries of real usernames end one of those two ways. Its aggressive mode counts
+connections closed before sign-in, and the clients that sign in leave some of those too. CrowdSec ran without its
+community blocklist, which a replay can't include. [Effectiveness](docs/effectiveness.md#ssh-sign-in-logs) has both
+servers in full, and [scripts/ssh-compare](scripts/ssh-compare/README.md) reruns the comparison on any server's log.
+
 ## Results on public lab datasets
 
 Replayed against [CSE-CIC-IDS2018](https://registry.opendata.aws/cse-cic-ids2018/), a public dataset of lab attacks
@@ -653,7 +674,7 @@ of the cross-site scripting and SQL injection, and none of the brute force.
 | `oluso/schema/` | JSON Schema for the policy and the rule pack. |
 | `docs/` | The reference pages listed above. |
 | `examples/` | An example policy, rule pack, labels file, and money rules. |
-| `scripts/` | The proxy check that runs nginx, Caddy, Traefik, and Envoy in Docker, and the crawler list update. |
+| `scripts/` | The proxy check that runs nginx, Caddy, Traefik, and Envoy in Docker, the crawler list update, the public dataset replays, and the SSH comparison with Fail2ban and CrowdSec. |
 | `tests/` | The Python tests, the conformance vectors that the JavaScript engine must match, and the sample apps that both `init` commands are tested on. |
 
 ## Tests

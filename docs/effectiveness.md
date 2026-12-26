@@ -3,7 +3,7 @@
 This page reports what Oluso would have done during a real attack, measured by replaying the attacked services'
 access logs through the engine. Nothing here comes from synthetic traffic except the disguised runs, which take
 the real attack requests and change only their headers, and the public lab datasets near the end, which anyone can
-download and replay.
+download and replay. [SSH sign-in logs](#ssh-sign-in-logs) replays two servers' SSH sign-in logs the same way.
 
 ## The data
 
@@ -415,6 +415,80 @@ that flags no more than 1% of the good requests, it caught at most 15.7% of any 
 logged. At the level that flags none of them, it caught at most 0.3%. That test used the best of Alderson's scores.
 Its warm-up, which was not tried here, sets a separate threshold for each kind of request.
 
+## SSH sign-in logs
+
+Two production Linux servers, called Server A and Server B here, run OpenSSH 8.9 and accept only keys, with password and
+keyboard-interactive sign-in turned off. Their `auth.log` files, copied on 26 December 2026, cover 34.8 days from 22
+November. Oluso's `ssh` template from [Server sign-in logs](server-logs.md), with the engine as of commit `a33518e`,
+judged every connection in both logs. Fail2ban 1.1.1 and CrowdSec 1.8.3 judged the same copy of each log at their
+default settings.
+
+Nobody labeled these addresses by hand, so the labels come from what each address did in the log, as Oluso's reader
+reads it. An address that signed in is good. Every other address is unwanted, and clearly unwanted when it sent
+something that isn't SSH, tried a username the server doesn't have, or tried 3 times or more. The rest are weakly
+unwanted: 1,069 addresses on Server A and 1,060 on Server B, of which 1,002 and 964 never tried to sign in. Most of them
+connected once or twice and left.
+
+| | Server A | Server B |
+|---|---|---|
+| Connections | 6,030 | 7,418 |
+| Addresses | 1,448 | 1,247 |
+| Good addresses | 213 | 3 |
+| Clearly unwanted addresses | 166 | 184 |
+| Weakly unwanted addresses | 1,069 | 1,060 |
+| Connections from unwanted addresses | 3,445 | 7,329 |
+
+Every tool is held to the same rule. The connection that starts a ban reaches sshd, because each tool reads the line
+only after sshd has written it, and every later connection from that address is stopped while the ban lasts. The sshd
+jail in Fail2ban bans for 10 minutes after 5 failures in 10 minutes, and CrowdSec's default profile bans for 4 hours.
+For Oluso, the first connection it blocks from an address reaches sshd, and each later one it blocks is stopped.
+
+The second column counts only the 127 addresses on each server that are clearly unwanted because they probed or tried 3
+times or more. Oluso's `ssh-unknown-user` limit blocks an address that tries usernames the server doesn't have, and an
+unknown username is also one of the marks of a clearly unwanted address, so the label and that limit share a test. The
+second Oluso row turns the limit off.
+
+### Server A
+
+| Tool | Clearly unwanted addresses banned | The same, without unknown usernames | Good addresses banned | Good sign-ins stopped | Unwanted connections stopped | Connections before the first ban, median |
+|---|---|---|---|---|---|---|
+| Oluso | 115 of 166 (69.3%) | 112 of 127 | 0 of 213 | 0 | 1,358 of 3,445 (39.4%) | 2 |
+| Oluso without `ssh-unknown-user` | 108 (65.1%) | 108 | 0 | 0 | 1,332 (38.7%) | 2 |
+| Fail2ban, default mode | 21 (12.7%) | 21 | 0 | 0 | 11 (0.3%) | 82 |
+| Fail2ban, aggressive mode | 37 (22.3%) | 35 | 212 | 457 | 1,212 (35.2%) | 5 |
+| CrowdSec | 21 (12.7%) | 21 | 0 | 0 | 1,133 (32.9%) | 7 |
+
+### Server B
+
+| Tool | Clearly unwanted addresses banned | The same, without unknown usernames | Good addresses banned | Good sign-ins stopped | Unwanted connections stopped | Connections before the first ban, median |
+|---|---|---|---|---|---|---|
+| Oluso | 122 of 184 (66.3%) | 119 of 127 | 0 of 3 | 0 | 5,240 of 7,329 (71.5%) | 2 |
+| Oluso without `ssh-unknown-user` | 117 (63.6%) | 117 | 0 | 0 | 5,233 (71.4%) | 2 |
+| Fail2ban, default mode | 23 (12.5%) | 23 | 0 | 0 | 3,936 (53.7%) | 6 |
+| Fail2ban, aggressive mode | 31 (16.8%) | 31 | 2 | 6 | 5,148 (70.2%) | 5 |
+| CrowdSec | 26 (14.1%) | 26 | 0 | 0 | 5,025 (68.6%) | 6 |
+
+Oluso banned 4.7 to 5.5 times as many clearly unwanted addresses as Fail2ban's default mode or CrowdSec, the other
+setups that banned no good address. It banned them sooner too, at an address's second connection by the median, where
+those two took 6 to 82. Turning off `ssh-unknown-user` lowers its count by 7 on Server A and 5 on Server B. The share of
+unwanted connections stopped differs less between the tools, because the busiest addresses set off all of them: on
+Server B, Oluso stopped 71.5% of those connections, CrowdSec 68.6%, and Fail2ban's default mode 53.7%.
+
+In its default mode, Fail2ban's sshd filter counts neither a refused key nor a connection the client closes before
+signing in as a failure. Nearly all of the failures it counted were tries of usernames the server doesn't have, 279 of
+296 on Server A and 3,142 of 3,353 on Server B. The unwanted addresses' tries of usernames the server has, 1,265 on
+Server A and 2,281 on Server B, went almost entirely uncounted. Aggressive mode also counts connections that time out,
+send nothing, or close before sign-in, and it counted 4,776 failures on Server A and 10,476 on Server B. The clients
+that sign in leave connections like those too, so aggressive mode banned 212 of Server A's 213 good addresses and would
+have stopped 457 of their sign-ins.
+
+CrowdSec's bans came from its scenarios `ssh-bf` and `ssh-slow-bf` and their variants that count distinct usernames, 107
+bans on Server A and 356 on Server B. A replay can't include its community blocklist, which bans addresses that other
+CrowdSec users have reported, so its numbers here count only what each server's own log set off.
+
+Few weakly unwanted addresses were banned by any tool. Oluso banned none on Server A and 1 on Server B, with or without
+`ssh-unknown-user`, Fail2ban's aggressive mode banned 3 and 11, and its default mode and CrowdSec banned none.
+
 ## What the numbers don't show
 
 - These attackers were careless. The disguised runs estimate a careful attacker, but they keep this attacker's
@@ -426,6 +500,11 @@ Its warm-up, which was not tried here, sets a separate threshold for each kind o
   a low rate. A business with steady traffic should replay its own logs.
 - The threshold for a stale desktop browser was set with these attackers' versions in view. On its own it adds
   20 points, below every challenge threshold, so it can only tip a request that already looks wrong.
+- The SSH labels come from Oluso's own reader, so an address is clearly unwanted by the same reading of the log
+  that Oluso judges. The column without unknown usernames and the row without `ssh-unknown-user` show how much of
+  the difference rests on that shared test.
+- A replay doesn't run Fail2ban's server, so its bans were worked out from the failures its filter found, with the
+  counting in its source. CrowdSec's replay leaves out its community blocklist.
 
 ## Reproducing it
 
@@ -456,3 +535,9 @@ extractor, the scoring scripts, the labels for both years, and a script that mak
 The Core Rule Set ran from the image `owasp/modsecurity-crs:nginx` with digest
 `sha256:c24784ea3b4f440b885892b57ed9754775d6094538f32af20e61323ae208e1ab` (rule set 4.32.0), and Alderson from its
 1.0.0 bundle.
+
+The SSH comparison runs from [scripts/ssh-compare](../scripts/ssh-compare/README.md), which joins each server's logs,
+runs Fail2ban and CrowdSec in Docker with no network, and prints the totals in the tables above. Fail2ban came from its
+1.1.1 release archive, SHA-256 `4be0ea0488e32de260058462a44a040f0542cd26a9fb6fa6d2514f9dd8ec1609`, and CrowdSec from the
+image `crowdsecurity/crowdsec:v1.8.3` with digest
+`sha256:37c8e8120838a18e1e27e1cd175764018143121972f3934ae801129fcc3c3c42`.

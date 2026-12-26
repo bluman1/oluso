@@ -142,3 +142,7 @@ python -m oluso.replay /var/log/auth.log* --format sshd --policy ssh-policy.json
 A label names addresses or networks (`ips`, `cidrs`) and a time range, as in [the example labels
 file](../examples/labels.example.json). With password sign-in turned off, an address with an accepted sign-in holds a key,
 which makes it a good label for your own traffic.
+
+[Effectiveness](effectiveness.md#ssh-sign-in-logs) has the template's results on two production servers next to
+Fail2ban and CrowdSec, and [scripts/ssh-compare](../scripts/ssh-compare/README.md) runs the same comparison on your
+own log.
