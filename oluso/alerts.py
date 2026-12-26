@@ -1,9 +1,11 @@
 """Alerts sent from inside the app when Oluso flags requests, without slowing a request.
 
 The ALERTS setting lists hooks. A hook gets one alert per attack, not one per request: the first flagged request for
-a host, route, reason, and verdict sends an alert at once, and the matching requests after it are counted until the
+a site, route, reason, and verdict sends an alert at once, and the matching requests after it are counted until the
 hook's cooldown_sec has passed. The next one after that sends an alert that carries the count and how many addresses
-the requests came from. A background thread sends them, so a slow or failing receiver never holds a request.
+the requests came from. A site is what the policy scopes counters to, so a sender that changes the Host header on each
+request is still one attack. A hook sends at most max_per_minute alerts a minute, and says how many it held back. A
+background thread sends them, so a slow or failing receiver never holds a request.
 
     ALERTS = {"hooks": [
         {"name": "ops", "type": "webhook", "url": "${SLACK_WEBHOOK_URL}", "format": "slack"},
@@ -32,7 +34,7 @@ import threading
 import time
 import urllib.error
 import urllib.request
-from collections import OrderedDict
+from collections import OrderedDict, deque
 from typing import Callable, Dict, List, Mapping, Optional, Tuple
 
 log = logging.getLogger("oluso")
@@ -47,9 +49,11 @@ MAX_KEYS = 10_000  # attacks a hook keeps a count for; the oldest is dropped pas
 MAX_ADDRESSES = 1_000  # distinct addresses counted per alert
 HOOK_FIELDS = {
     "name", "type", "url", "path", "format", "routing_key", "verdicts", "shadow", "hosts", "routes", "headers",
-    "secret", "timeout_ms", "max_retries", "cooldown_sec",
+    "secret", "timeout_ms", "max_retries", "cooldown_sec", "max_per_minute",
 }
 _PLACEHOLDER = re.compile(r"\$\{([A-Za-z_][A-Za-z0-9_]*)\}")
+_CONTROL = re.compile(r"[\x00-\x1f\x7f]")
+_HOST = re.compile(r"[a-z0-9.:\[\]-]{1,253}")
 _VERBS = {"block": "blocked", "hold": "held", "challenge": "challenged"}
 
 
@@ -104,6 +108,8 @@ class Hook:
                                                        for k, v in headers.items()):
             raise ValueError(f"ALERTS hook {name}: headers maps a header to its value")
         self.headers = {k: _fill(v, lookup, f"ALERTS hook {name}: headers") for k, v in headers.items()}
+        if any(_CONTROL.search(k) for k in self.headers):
+            raise ValueError(f"ALERTS hook {name}: headers has a control character in a header name")
         verdicts = spec.get("verdicts", list(VERDICTS))
         if not isinstance(verdicts, list) or not verdicts or not all(v in VERDICTS for v in verdicts):
             raise ValueError(f"ALERTS hook {name}: verdicts lists some of {', '.join(VERDICTS)}")
@@ -116,7 +122,10 @@ class Hook:
         self.timeout = _number(spec, "timeout_ms", 3000, name, minimum=1) / 1000
         self.max_retries = int(_number(spec, "max_retries", 2, name, integer=True))
         self.cooldown = _number(spec, "cooldown_sec", 300, name)
+        self.per_minute = int(_number(spec, "max_per_minute", 30, name, minimum=1, integer=True))
         self.attacks: "OrderedDict[tuple, list]" = OrderedDict()
+        self.recent: "deque[float]" = deque()  # when this hook's last alerts went, for max_per_minute
+        self.held_back = 0
 
     def wants(self, event: Mapping) -> bool:
         if event.get("verdict") not in self.verdicts:
@@ -127,11 +136,12 @@ class Hook:
             return False
         return self.routes is None or event.get("route") in self.routes
 
-    def take(self, event: Mapping) -> Optional[dict]:
-        """The alert this event sends, or None while its attack is within the cooldown and only counted."""
+    def take(self, event: Mapping, site: Optional[str] = None) -> Optional[dict]:
+        """The alert this event sends, or None while its attack is within the cooldown and only counted. site is the
+        policy's site for the event's host; without it, the host stands in."""
         if not self.wants(event):
             return None
-        key = attack_key(event)
+        key = attack_key(event, site)
         ts = float(event.get("ts") or 0)
         ip = event.get("ip")
         state = self.attacks.get(key)
@@ -149,13 +159,20 @@ class Hook:
             state[3].add(ip)
         if state[0] is not None and ts - state[0] < self.cooldown:
             return None
+        while self.recent and ts - self.recent[0] >= 60:
+            self.recent.popleft()
+        if len(self.recent) >= self.per_minute:
+            self.held_back += 1  # the attack keeps its count for its next alert
+            return None
+        self.recent.append(ts)
         alert = {
-            "type": "oluso.alert", "version": VERSION, "hook": self.name,
-            "host": key[0], "route": key[1], "reason": key[2], "verdict": key[3], "enforced": key[4],
-            "requests": state[1], "addresses": len(state[3]), "first_seen": state[2], "last_seen": ts,
-            "event": dict(event),
+            "type": "oluso.alert", "version": VERSION, "hook": self.name, "site": key[0],
+            "host": clean_host(event.get("host")), "route": key[1], "reason": key[2], "verdict": key[3],
+            "enforced": key[4], "requests": state[1], "addresses": len(state[3]), "first_seen": state[2],
+            "last_seen": ts, "held_back": self.held_back, "event": dict(event),
         }
         state[:] = [ts, 0, None, set()]
+        self.held_back = 0
         return alert
 
 
@@ -165,7 +182,15 @@ def _fill(value: str, lookup: Callable[[str], Optional[str]], where: str) -> str
         if not found:
             raise ValueError(f"{where} names ${{{match.group(1)}}}, which isn't set in the environment")
         return found
-    return _PLACEHOLDER.sub(one, value)
+    filled = _PLACEHOLDER.sub(one, value)
+    if _CONTROL.search(filled):  # a header or URL can't carry one, and the error would print the value
+        raise ValueError(f"{where} has a control character")
+    return filled
+
+
+def clean_host(host) -> str:
+    """The host as a hostname or address, or ? when the client sent something else in the Host header."""
+    return host if isinstance(host, str) and _HOST.fullmatch(host) else "?"
 
 
 def _names(spec: Mapping, field: str, name: str) -> Optional[Tuple[str, ...]]:
@@ -186,15 +211,15 @@ def _number(spec: Mapping, field: str, default: float, name: str, minimum: float
     return value
 
 
-def attack_key(event: Mapping) -> tuple:
-    """What makes requests one attack for an alert: host, route, the first reason, verdict, and whether enforced."""
+def attack_key(event: Mapping, site: Optional[str] = None) -> tuple:
+    """What makes requests one attack for an alert: the site, route, first reason, verdict, and whether enforced."""
     limits = [x for x in event.get("limits") or [] if isinstance(x, str)]
     signals = [x for x in event.get("signals") or [] if isinstance(x, str)]
     verdict = event.get("verdict")
     reason = limits[0] if limits else signals[0] if signals else verdict
-    host = event.get("host") if isinstance(event.get("host"), str) else "?"
     route = event.get("route") if isinstance(event.get("route"), str) else None
-    return host, route, reason, verdict, event.get("enforced") is True
+    scope = site if isinstance(site, str) else clean_host(event.get("host"))
+    return scope, route, reason, verdict, event.get("enforced") is True
 
 
 def load_alerts(value, lookup: Callable[[str], Optional[str]] = os.environ.get) -> List[Hook]:
@@ -238,8 +263,15 @@ def summary(alert: Mapping) -> str:
     verb = verb if alert["enforced"] else f"would have {verb}"
     n, addresses = alert["requests"], alert["addresses"]
     where = alert["host"] + (f" on {alert['route']}" if alert["route"] else "")
+    held = alert.get("held_back") or 0
+    more = f" {held:,} other alert{'' if held == 1 else 's'} held back by max_per_minute." if held else ""
     return (f"Oluso {verb} {n:,} request{'' if n == 1 else 's'} to {where} ({alert['reason']}) from "
-            f"{addresses:,} address{'' if addresses == 1 else 'es'} since {_clock_text(alert['first_seen'])}.")
+            f"{addresses:,} address{'' if addresses == 1 else 'es'} since {_clock_text(alert['first_seen'])}.{more}")
+
+
+def _slack_text(text: str) -> str:
+    """Slack reads <...> as a link or a mention, so the three characters it names are escaped."""
+    return text.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
 
 
 def render(hook: Hook, alert: Mapping) -> dict:
@@ -248,12 +280,12 @@ def render(hook: Hook, alert: Mapping) -> dict:
         return dict(alert)
     text = summary(alert)
     if hook.format == "slack":
-        return {"text": text}
+        return {"text": _slack_text(text)}
     serious = alert["enforced"] and alert["verdict"] in ("block", "hold")
     if hook.format == "pagerduty":
         return {
             "routing_key": hook.routing_key, "event_action": "trigger",
-            "dedup_key": f"oluso:{alert['host']}:{alert['route'] or '-'}:{alert['reason']}:{alert['verdict']}"[:255],
+            "dedup_key": f"oluso:{alert['site']}:{alert['route'] or '-'}:{alert['reason']}:{alert['verdict']}"[:255],
             "payload": {
                 "summary": text[:1024], "source": alert["host"], "severity": "error" if serious else "warning",
                 "timestamp": _iso(alert["last_seen"]), "component": alert["route"] or "",
@@ -296,23 +328,36 @@ def signature(secret: str, ts: int, body: bytes) -> str:
 def test_alert(hook: Hook, now: float) -> dict:
     """An alert that says it's a test, for checking that a hook reaches its receiver."""
     return {
-        "type": "oluso.alert", "version": VERSION, "hook": hook.name, "host": "test.oluso.invalid", "route": None,
-        "reason": "test", "verdict": "block", "enforced": False, "requests": 1, "addresses": 1,
-        "first_seen": now, "last_seen": now,
+        "type": "oluso.alert", "version": VERSION, "hook": hook.name, "site": "test.oluso.invalid",
+        "host": "test.oluso.invalid", "route": None, "reason": "test", "verdict": "block", "enforced": False,
+        "requests": 1, "addresses": 1, "first_seen": now, "last_seen": now, "held_back": 0,
         "event": {"ts": now, "reference": "test", "host": "test.oluso.invalid", "verdict": "block", "enforced": False,
                   "ip": "192.0.2.1", "signals": ["test"], "limits": []},
     }
 
 
+class _NoRedirect(urllib.request.HTTPRedirectHandler):
+    """A redirect would carry the hook's headers to another address, so it fails the delivery instead."""
+
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        return None
+
+
+_OPENER = urllib.request.build_opener(_NoRedirect())
+
+
 class Alerter:
-    """The engine's sink for alerts. Counting happens in the request; sending happens on a background thread."""
+    """The engine's sink for alerts. Counting happens in the request; sending happens on a background thread. site, when
+    given, maps an event's host to the policy's site."""
 
     def __init__(self, hooks: List[Hook], queue_size: int = 1024, clock: Callable[[], float] = time.time,
-                 opener: Optional[Callable] = None, sleep: Callable[[float], None] = time.sleep):
+                 opener: Optional[Callable] = None, sleep: Callable[[float], None] = time.sleep,
+                 site: Optional[Callable[[str], str]] = None):
         self.hooks = hooks
         self.clock = clock
         self.sleep = sleep
-        self.opener = opener or urllib.request.urlopen
+        self.site = site
+        self.opener = opener or _OPENER.open
         self.lock = threading.Lock()
         self.files_lock = threading.Lock()
         self.queue: "queue.Queue[Optional[Tuple[Hook, dict]]]" = queue.Queue(maxsize=queue_size)
@@ -324,8 +369,10 @@ class Alerter:
 
     def __call__(self, event: Mapping) -> None:
         try:
+            site = self.site(event.get("host") or "") if self.site is not None else None
             with self.lock:
-                alerts = [(hook, alert) for hook in self.hooks for alert in [hook.take(event)] if alert is not None]
+                alerts = [(hook, alert) for hook in self.hooks for alert in [hook.take(event, site)]
+                          if alert is not None]
             for item in alerts:
                 self._enqueue(item)
         except Exception:  # an alert must never break a decision
@@ -381,8 +428,8 @@ class Alerter:
         body = dumps(render(hook, alert))
         try:
             ok = self._jsonl(hook, body) if hook.type == "jsonl" else self._post(hook, body)
-        except Exception as exc:  # the thread must keep running
-            log.warning("oluso: alert hook %s failed: %s", hook.name, exc)
+        except Exception as exc:  # the thread must keep running; the text could quote the URL or a header
+            log.warning("oluso: alert hook %s failed: %s", hook.name, type(exc).__name__)
             ok = False
         (self.sent if ok else self.failed)[hook.name] += 1
         return ok
@@ -412,12 +459,16 @@ class Alerter:
                     response.read(1024)
                 return True
             except urllib.error.HTTPError as exc:
+                if 300 <= exc.code < 400:
+                    log.warning("oluso: alert hook %s answered %d, a redirect, which alerts don't follow", hook.name,
+                                exc.code)
+                    return False
                 if exc.code != 429 and exc.code < 500:
                     log.warning("oluso: alert hook %s was refused with %d; not retrying", hook.name, exc.code)
                     return False
                 reason = f"HTTP {exc.code}"
             except (urllib.error.URLError, OSError) as exc:
-                reason = str(getattr(exc, "reason", exc))
+                reason = type(getattr(exc, "reason", exc)).__name__
             log.warning("oluso: alert hook %s failed (%s), attempt %d of %d", hook.name, reason, attempt + 1,
                         hook.max_retries + 1)
         return False

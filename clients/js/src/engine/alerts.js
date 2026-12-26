@@ -2,10 +2,12 @@
 // bodies as oluso/alerts.py, checked against tests/alerts/vectors.json, which the Python code builds.
 //
 // The ALERTS setting lists hooks. A hook gets one alert per attack, not one per request: the first flagged request for
-// a host, route, reason, and verdict sends an alert at once, and the matching requests after it are counted until the
+// a site, route, reason, and verdict sends an alert at once, and the matching requests after it are counted until the
 // hook's cooldown_sec has passed. The next one after that sends an alert that carries the count and how many addresses
-// the requests came from. The request doesn't wait for the sending; on a platform that ends work with the response,
-// the adapters hand it to waitUntil.
+// the requests came from. A site is what the policy scopes counters to, so a sender that changes the Host header on
+// each request is still one attack. A hook sends at most max_per_minute alerts a minute, and says how many it held
+// back. The request doesn't wait for the sending; on a platform that ends work with the response, the adapters hand it
+// to waitUntil.
 import { hexOf } from "./py.js";
 import { log } from "./log.js";
 import { hmacSha256 } from "./sha256.js";
@@ -19,8 +21,10 @@ export const SIGNATURE_HEADER = "X-Oluso-Signature";
 const MAX_KEYS = 10_000; // attacks a hook keeps a count for; the oldest is dropped past this
 const MAX_ADDRESSES = 1_000; // distinct addresses counted per alert
 const HOOK_FIELDS = new Set(["name", "type", "url", "path", "format", "routing_key", "verdicts", "shadow", "hosts",
-  "routes", "headers", "secret", "timeout_ms", "max_retries", "cooldown_sec"]);
+  "routes", "headers", "secret", "timeout_ms", "max_retries", "cooldown_sec", "max_per_minute"]);
 const PLACEHOLDER = /\$\{([A-Za-z_][A-Za-z0-9_]*)\}/g;
+const CONTROL = /[\x00-\x1f\x7f]/;
+const HOST = /^[a-z0-9.:[\]-]{1,253}$/;
 const VERBS = { block: "blocked", hold: "held", challenge: "challenged" };
 const isDict = (value) => value !== null && typeof value === "object" && !Array.isArray(value);
 const isNumber = (value) => typeof value === "number" && Number.isFinite(value);
@@ -28,12 +32,18 @@ const isNumber = (value) => typeof value === "number" && Number.isFinite(value);
 const fileSystem = () => (typeof process === "undefined" ? null : process.getBuiltinModule?.("fs") ?? null);
 
 function fill(value, lookup, where) {
-  return value.replace(PLACEHOLDER, (_, name) => {
+  const filled = value.replace(PLACEHOLDER, (_, name) => {
     const found = lookup(name);
     if (!found) throw new Error(`${where} names \${${name}}, which isn't set in the environment`);
     return found;
   });
+  // A header or URL can't carry one, and the error would print the value.
+  if (CONTROL.test(filled)) throw new Error(`${where} has a control character`);
+  return filled;
 }
+
+/** The host as a hostname or address, or ? when the client sent something else in the Host header. */
+export const cleanHost = (host) => (typeof host === "string" && HOST.test(host) ? host : "?");
 
 function names(spec, field, name) {
   const value = spec[field];
@@ -52,15 +62,15 @@ function number(spec, field, fallback, name, { minimum = 0, integer = false } = 
   return value;
 }
 
-/** What makes requests one attack for an alert: host, route, the first reason, verdict, and whether enforced. */
-export function attackKey(event) {
+/** What makes requests one attack for an alert: the site, route, first reason, verdict, and whether enforced. */
+export function attackKey(event, site = null) {
   const limits = (Array.isArray(event.limits) ? event.limits : []).filter((x) => typeof x === "string");
   const signals = (Array.isArray(event.signals) ? event.signals : []).filter((x) => typeof x === "string");
   const verdict = event.verdict;
   const reason = limits.length ? limits[0] : signals.length ? signals[0] : verdict;
-  const host = typeof event.host === "string" ? event.host : "?";
   const route = typeof event.route === "string" ? event.route : null;
-  return [host, route, reason, verdict, event.enforced === true];
+  const scope = typeof site === "string" ? site : cleanHost(event.host);
+  return [scope, route, reason, verdict, event.enforced === true];
 }
 
 /** One place alerts go, checked when the app starts. */
@@ -109,6 +119,9 @@ export class Hook {
     }
     this.headers = Object.fromEntries(Object.entries(headers)
       .map(([k, v]) => [k, fill(v, lookup, `ALERTS hook ${name}: headers`)]));
+    if (Object.keys(this.headers).some((k) => CONTROL.test(k))) {
+      throw new Error(`ALERTS hook ${name}: headers has a control character in a header name`);
+    }
     const verdicts = spec.verdicts ?? [...VERDICTS];
     if (!Array.isArray(verdicts) || !verdicts.length || !verdicts.every((v) => VERDICTS.includes(v))) {
       throw new Error(`ALERTS hook ${name}: verdicts lists some of ${VERDICTS.join(", ")}`);
@@ -121,7 +134,10 @@ export class Hook {
     this.timeout = number(spec, "timeout_ms", 3000, name, { minimum: 1 });
     this.max_retries = number(spec, "max_retries", 2, name, { integer: true });
     this.cooldown = number(spec, "cooldown_sec", 300, name);
+    this.per_minute = number(spec, "max_per_minute", 30, name, { minimum: 1, integer: true });
     this.attacks = new Map();
+    this.recent = []; // when this hook's last alerts went, for max_per_minute
+    this.held_back = 0;
   }
 
   wants(event) {
@@ -131,10 +147,11 @@ export class Hook {
     return this.routes === null || this.routes.includes(event.route);
   }
 
-  /** The alert this event sends, or null while its attack is within the cooldown and only counted. */
-  take(event) {
+  /** The alert this event sends, or null while its attack is within the cooldown and only counted. site is the
+   * policy's site for the event's host; without it, the host stands in. */
+  take(event, site = null) {
     if (!this.wants(event)) return null;
-    const key = attackKey(event);
+    const key = attackKey(event, site);
     const id = JSON.stringify(key);
     const ts = Number(event.ts) || 0;
     let state = this.attacks.get(id);
@@ -150,13 +167,20 @@ export class Hook {
     if (state.first === null) state.first = ts;
     if (typeof event.ip === "string" && state.addresses.size < MAX_ADDRESSES) state.addresses.add(event.ip);
     if (state.last !== null && ts - state.last < this.cooldown) return null;
+    while (this.recent.length && ts - this.recent[0] >= 60) this.recent.shift();
+    if (this.recent.length >= this.per_minute) {
+      this.held_back += 1; // the attack keeps its count for its next alert
+      return null;
+    }
+    this.recent.push(ts);
     const alert = {
-      type: "oluso.alert", version: VERSION, hook: this.name,
-      host: key[0], route: key[1], reason: key[2], verdict: key[3], enforced: key[4],
-      requests: state.requests, addresses: state.addresses.size, first_seen: state.first, last_seen: ts,
+      type: "oluso.alert", version: VERSION, hook: this.name, site: key[0], host: cleanHost(event.host),
+      route: key[1], reason: key[2], verdict: key[3], enforced: key[4], requests: state.requests,
+      addresses: state.addresses.size, first_seen: state.first, last_seen: ts, held_back: this.held_back,
       event: { ...event },
     };
     this.attacks.set(id, { last: ts, requests: 0, first: null, addresses: new Set() });
+    this.held_back = 0;
     return alert;
   }
 }
@@ -196,20 +220,25 @@ export function summary(alert) {
   const did = alert.enforced ? verb : `would have ${verb}`;
   const n = alert.requests, addresses = alert.addresses;
   const where = alert.host + (alert.route ? ` on ${alert.route}` : "");
+  const held = alert.held_back || 0;
+  const more = held ? ` ${count(held)} other alert${held === 1 ? "" : "s"} held back by max_per_minute.` : "";
   return `Oluso ${did} ${count(n)} request${n === 1 ? "" : "s"} to ${where} (${alert.reason}) from `
-    + `${count(addresses)} address${addresses === 1 ? "" : "es"} since ${clockText(alert.first_seen)}.`;
+    + `${count(addresses)} address${addresses === 1 ? "" : "es"} since ${clockText(alert.first_seen)}.${more}`;
 }
+
+/** Slack reads <...> as a link or a mention, so the three characters it names are escaped. */
+const slackText = (text) => text.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;");
 
 /** The body the hook sends, as an object. */
 export function render(hook, alert) {
   if (hook.format === "event") return { ...alert };
   const text = summary(alert);
-  if (hook.format === "slack") return { text };
+  if (hook.format === "slack") return { text: slackText(text) };
   const serious = alert.enforced && ["block", "hold"].includes(alert.verdict);
   if (hook.format === "pagerduty") {
     return {
       routing_key: hook.routing_key, event_action: "trigger",
-      dedup_key: cut(`oluso:${alert.host}:${alert.route || "-"}:${alert.reason}:${alert.verdict}`, 255),
+      dedup_key: cut(`oluso:${alert.site}:${alert.route || "-"}:${alert.reason}:${alert.verdict}`, 255),
       payload: {
         summary: cut(text, 1024), source: alert.host, severity: serious ? "error" : "warning",
         timestamp: iso(alert.last_seen), component: alert.route || "", group: String(alert.reason),
@@ -248,20 +277,23 @@ export function signature(secret, ts, body) {
 /** An alert that says it's a test, for checking that a hook reaches its receiver. */
 export function testAlert(hook, now) {
   return {
-    type: "oluso.alert", version: VERSION, hook: hook.name, host: "test.oluso.invalid", route: null, reason: "test",
-    verdict: "block", enforced: false, requests: 1, addresses: 1, first_seen: now, last_seen: now,
+    type: "oluso.alert", version: VERSION, hook: hook.name, site: "test.oluso.invalid", host: "test.oluso.invalid",
+    route: null, reason: "test", verdict: "block", enforced: false, requests: 1, addresses: 1, first_seen: now,
+    last_seen: now, held_back: 0,
     event: { ts: now, reference: "test", host: "test.oluso.invalid", verdict: "block", enforced: false,
       ip: "192.0.2.1", signals: ["test"], limits: [] },
   };
 }
 
-/** The engine's sink for alerts. Counting happens in the request; sending runs after it, at most queue at a time. */
+/** The engine's sink for alerts. Counting happens in the request; sending runs beside it, at most queue at a time.
+ * site, when given, maps an event's host to the policy's site. */
 export class Alerter {
   #pending = new Set();
   #warnedDrop = -Infinity;
 
-  constructor(hooks, { queue = 1024, clock = () => Date.now() / 1000, fetch, sleep } = {}) {
+  constructor(hooks, { queue = 1024, clock = () => Date.now() / 1000, fetch, sleep, site = null } = {}) {
     this.hooks = hooks;
+    this.site = site;
     this.queue = queue;
     this.clock = clock;
     this.fetch = fetch ?? ((...args) => globalThis.fetch(...args));
@@ -275,8 +307,9 @@ export class Alerter {
   /** Counts the event, and starts sending any alert it raises. Never throws, and never waits. */
   take(event) {
     try {
+      const site = this.site ? this.site(typeof event.host === "string" ? event.host : "") : null;
       for (const hook of this.hooks) {
-        const alert = hook.take(event);
+        const alert = hook.take(event, site);
         if (alert === null) continue;
         if (this.#pending.size >= this.queue) {
           this.dropped += 1;
@@ -321,8 +354,8 @@ export class Alerter {
     let ok = false;
     try {
       ok = hook.type === "jsonl" ? await this.#jsonl(hook, body) : await this.#post(hook, body);
-    } catch (error) {
-      log.warning(`oluso: alert hook ${hook.name} failed: ${error?.message ?? error}`);
+    } catch (error) { // the message could quote the URL or a header
+      log.warning(`oluso: alert hook ${hook.name} failed: ${error?.name ?? "Error"}`);
     }
     this[ok ? "sent" : "failed"][hook.name] += 1;
     return ok;
@@ -347,17 +380,23 @@ export class Alerter {
       if (hook.secret) headers[SIGNATURE_HEADER] = signature(hook.secret, Math.trunc(this.clock()), body);
       let reason;
       try {
-        const response = await this.fetch(hook.url, { method: "POST", headers, body,
+        // A redirect would carry the hook's headers to another address, so it fails the delivery instead.
+        const response = await this.fetch(hook.url, { method: "POST", headers, body, redirect: "manual",
           signal: AbortSignal.timeout(hook.timeout) });
         await response.body?.cancel?.();
         if (response.ok) return true;
+        if (response.type === "opaqueredirect" || (response.status >= 300 && response.status < 400)) {
+          log.warning(`oluso: alert hook ${hook.name} answered ${response.status}, a redirect, which alerts don't `
+            + "follow");
+          return false;
+        }
         if (response.status !== 429 && response.status < 500) {
           log.warning(`oluso: alert hook ${hook.name} was refused with ${response.status}; not retrying`);
           return false;
         }
         reason = `HTTP ${response.status}`;
       } catch (error) {
-        reason = error?.message ?? String(error);
+        reason = error?.name === "TimeoutError" ? "TimeoutError" : error?.cause?.code ?? error?.name ?? "Error";
       }
       log.warning(`oluso: alert hook ${hook.name} failed (${reason}), attempt ${attempt + 1} of ${hook.max_retries + 1}`);
     }

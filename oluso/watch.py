@@ -63,7 +63,8 @@ def _logs(parser) -> None:
 
 
 def add_alert_options(parser) -> None:
-    parser.add_argument("logs", nargs="*", metavar="LOG", help="a log with Oluso's event lines, or - for standard input")
+    parser.add_argument("logs", nargs="*", metavar="LOG",
+                        help="a log with Oluso's event lines, or - for standard input")
     parser.add_argument("--since", help="only events this recent: 90s, 15m, 2h, or 1d; the whole log when left out")
     parser.add_argument("--min", type=int, default=100,
                         help="blocks that raise the alert (exit status 3); 100 by default")
@@ -89,10 +90,12 @@ def _summary_alert(blocks: List[dict], hook_name: str) -> dict:
     host, route, reason = keys.most_common(1)[0][0][:3]
     stamps = [float(item["ts"]) for item in blocks]
     return {
-        "type": "oluso.alert", "version": 1, "hook": hook_name, "host": host, "route": route, "reason": reason,
-        "verdict": "block", "enforced": all(item.get("enforced") is True for item in blocks), "requests": len(blocks),
+        "type": "oluso.alert", "version": 1, "hook": hook_name, "site": host, "host": host, "route": route,
+        "reason": reason, "verdict": "block", "enforced": all(item.get("enforced") is True for item in blocks),
+        "requests": len(blocks),
         "addresses": len({item.get("ip") for item in blocks if isinstance(item.get("ip"), str)}),
-        "first_seen": min(stamps), "last_seen": max(stamps), "event": dict(max(blocks, key=lambda i: i["ts"])),
+        "first_seen": min(stamps), "last_seen": max(stamps), "held_back": 0,
+        "event": dict(max(blocks, key=lambda i: i["ts"])),
     }
 
 

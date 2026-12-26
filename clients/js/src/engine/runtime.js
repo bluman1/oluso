@@ -267,7 +267,8 @@ export class Runtime {
     const policy = conf.POLICY instanceof Policy ? conf.POLICY : loadPolicy(conf.POLICY);
     const rulepack = conf.RULEPACK instanceof Rulepack ? conf.RULEPACK : loadRulepack(conf.RULEPACK || null);
     const hooks = loadAlerts(conf.ALERTS, lookup);
-    this.alerter = hooks.length ? new Alerter(hooks, { clock, fetch }) : null;
+    this.alerter = hooks.length ? new Alerter(hooks, { clock, fetch,
+      site: (host) => this.engine.policy.site({ host }) }) : null;
     this.engine = new Engine(policy, rulepack, {
       store: new GuardedStore(openStore(store ?? conf.STORE)),
       sink: chain(conf.LOG_EVENTS ? logEvent : null, this.alerter?.sink), clock,

@@ -42,7 +42,7 @@ npx oluso-shield alert --test --hooks alerts.json   # with Node
 |---|---|---|
 | `name` | | Required, and different for each hook. |
 | `type` | `webhook` | `webhook` sends each alert as a POST. `jsonl` writes it as one line to `path`. |
-| `url` | | Where a webhook sends. A `pagerduty` hook sends to PagerDuty's Events API v2 when it's left out. |
+| `url` | | Where a webhook sends. A `pagerduty` hook sends to PagerDuty's Events API v2 when it's left out. A redirect fails the delivery, so the hook's headers never reach another address. |
 | `path` | | The file a `jsonl` hook writes to, or `stdout` or `stderr`. Workers have no files, so only those two. |
 | `format` | `event` | `event`, `slack`, `pagerduty`, or `ocsf`. See below. |
 | `routing_key` | | The PagerDuty integration's key. Required for `pagerduty`. |
@@ -54,11 +54,12 @@ npx oluso-shield alert --test --hooks alerts.json   # with Node
 | `timeout_ms` | `3000` | How long to wait for the receiver. |
 | `max_retries` | `2` | Tries after a network error, a 429, or a 5xx, half a second apart and doubling, up to 8 seconds. A 4xx isn't retried. |
 | `cooldown_sec` | `300` | How long an attack's later requests are counted before its next alert. `0` sends one alert per request. |
+| `max_per_minute` | `30` | The most alerts the hook sends in a minute, across all attacks. The next one it sends says how many it held back. |
 
 The formats:
 
-- `event` is Oluso's own alert: `host`, `route`, `reason`, `verdict`, `enforced`, `requests`, `addresses`,
-  `first_seen`, `last_seen`, and the `event` line of the request that sent it.
+- `event` is Oluso's own alert: `site`, `host`, `route`, `reason`, `verdict`, `enforced`, `requests`, `addresses`,
+  `first_seen`, `last_seen`, `held_back`, and the `event` line of the request that sent it.
 - `slack` is `{"text": "..."}` for a Slack incoming webhook, with one sentence such as: Oluso blocked 37 requests to
   app.example.com on login (login-ip-pace) from 12 addresses since 2026-12-26 10:02:03 UTC.
 - `pagerduty` is an Events API v2 trigger. Its `dedup_key` names the attack, so PagerDuty keeps one incident for it.
@@ -68,10 +69,16 @@ The formats:
 
 ### How requests become one alert
 
-Requests are one attack when they share the host, the route, the first reason (the first limit that tripped, or the
-first signal), the verdict, and whether it was enforced. The first request sends an alert at once. The ones after it
-are counted until `cooldown_sec` has passed, and the first one after that sends the next alert, with how many requests
-there were since the last one and how many addresses they came from (counted up to 1,000).
+Requests are one attack when they share the site, the route, the first reason (the first limit that tripped, or the
+first signal), the verdict, and whether it was enforced. The site is the one the policy counts the request under, as
+for [limits](how-it-works.md#limits), so a sender who puts a new name in the Host header on each request is still one
+attack. The alert's `host` is the request's own host, or `?` when it isn't a host name or an address. The first request
+sends an alert at once. The ones after it are counted until `cooldown_sec` has passed, and the first one after that
+sends the next alert, with how many requests there were since the last one and how many addresses they came from
+(counted up to 1,000).
+
+Many attacks at once, or one that keeps changing its route or reason, could still flood a channel, so each hook sends
+at most `max_per_minute` alerts. The attacks it holds back keep counting, and its next alert says how many it held.
 
 Two things follow from that. The requests counted after an attack's last alert are in no alert, so run `alert` over
 the log for the full count. And each process counts on its own: an app with four workers can send four alerts for one

@@ -3,13 +3,15 @@ import json
 import os
 import shutil
 import tempfile
+import threading
 import unittest
 import urllib.error
 from contextlib import redirect_stdout
+from http.server import BaseHTTPRequestHandler, HTTPServer
 from unittest import mock
 
 from oluso import __main__ as cli
-from oluso.alerts import Alerter, dumps, load_alerts, render, signature
+from oluso.alerts import Alerter, dumps, load_alerts, render, signature, summary
 from oluso.contrib.wsgi import OlusoWSGI
 from tests.alerts import build
 from tests.helpers import DEFAULT_RULEPACK
@@ -196,6 +198,117 @@ class DeliveryTests(unittest.TestCase):
             for n in range(3):
                 alerter(build.event(1000.0 + n, "198.51.100.1"))
         self.assertEqual(alerter.dropped, 2)
+
+
+def serve(answer):
+    """A local server that calls answer(handler) for each request, and a list of what it was sent."""
+    seen = []
+
+    class Handler(BaseHTTPRequestHandler):
+        def do_POST(self):
+            seen.append((self.command, self.path, self.headers.get("Authorization")))
+            self.rfile.read(int(self.headers.get("Content-Length") or 0))
+            answer(self)
+
+        do_GET = do_POST
+
+        def log_message(self, *args):
+            pass
+
+    server = HTTPServer(("127.0.0.1", 0), Handler)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    return server, seen
+
+
+class AbuseTests(unittest.TestCase):
+    """A sender who knows alerts are on tries to flood them, inject into them, or steal what they carry."""
+
+    def test_changing_the_host_header_is_still_one_attack(self):
+        (hook,) = hooks({"name": "ops", "url": "https://hooks.example.com/x"})
+        sent = [hook.take(build.event(1000.0 + n, "198.51.100.1", host=f"x{n}.example.com"), site="*")
+                for n in range(50)]
+        self.assertEqual(sum(alert is not None for alert in sent), 1)
+        self.assertEqual((sent[0]["site"], sent[0]["host"]), ("*", "x0.example.com"))
+
+    def test_the_app_groups_by_the_policys_site(self):
+        out = os.path.join(tempfile.mkdtemp(), "alerts.jsonl")
+        self.addCleanup(shutil.rmtree, os.path.dirname(out))
+        policy = os.path.join(os.path.dirname(out), "policy.json")
+        with open(policy, "w") as fh:
+            json.dump(POLICY, fh)
+        app = OlusoWSGI(echo_app, {"POLICY": policy, "RULEPACK": DEFAULT_RULEPACK, "LOG_EVENTS": False,
+                                   "ALERTS": {"hooks": [{"name": "file", "type": "jsonl", "path": out}]}})
+        for n in range(5):
+            environ = wsgi_environ("/.env", headers={"User-Agent": "sqlmap/1.8"}, HTTP_HOST=f"h{n}.example.com")
+            self.assertEqual(call_wsgi(app, environ)[0], 403)
+        self.assertTrue(app.runtime.alerter.flush(5))
+        with open(out) as fh:
+            sent = [json.loads(line) for line in fh.read().splitlines()]
+        # One alert for each reason (the tool, then the probe limit it trips), not one for each host.
+        self.assertEqual([(a["site"], a["reason"]) for a in sent], [("*", "ua_attack_tool"), ("*", "probe-limit")])
+
+    def test_a_host_that_isnt_a_hostname_shows_as_a_question_mark(self):
+        (hook,) = hooks({"name": "ops", "url": "https://hooks.example.com/x", "format": "slack"})
+        alert = hook.take(build.event(1000.0, "198.51.100.1", host="<!channel> click <https://evil.example|here>"))
+        self.assertEqual((alert["site"], alert["host"]), ("?", "?"))
+        self.assertNotIn("<", render(hook, alert)["text"])
+
+    def test_slack_text_is_escaped(self):
+        (hook,) = hooks({"name": "ops", "url": "https://hooks.example.com/x", "format": "slack"})
+        alert = hook.take(build.event(1000.0, "198.51.100.1", route="a<b>&c"))
+        self.assertIn("on a&lt;b&gt;&amp;c (", render(hook, alert)["text"])
+
+    def test_at_most_max_per_minute_alerts_and_the_next_says_how_many_were_held(self):
+        (hook,) = hooks({"name": "ops", "url": "https://hooks.example.com/x", "max_per_minute": 2,
+                         "cooldown_sec": 0})
+        sent = [hook.take(build.event(1000.0 + n, "198.51.100.1", route=f"r{n}")) for n in range(10)]
+        self.assertEqual(sum(alert is not None for alert in sent), 2)
+        later = hook.take(build.event(1061.0, "198.51.100.1", route="r9"))
+        self.assertEqual((later["held_back"], later["requests"]), (8, 2))
+        self.assertTrue(summary(later).endswith(" 8 other alerts held back by max_per_minute."))
+        self.assertEqual(hook.take(build.event(1062.0, "198.51.100.1", route="r8"))["held_back"], 0)
+
+    def test_a_control_character_in_a_header_stops_the_app(self):
+        for spec, env in (({"headers": {"Authorization": "${TOKEN}"}}, {"TOKEN": "t\r\nX-Injected: 1"}),
+                          ({"headers": {"X-A\nB": "v"}}, None),
+                          ({"url": "https://hooks.example.com/${P}"}, {"P": "x\ny"})):
+            with self.assertRaises(ValueError) as caught:
+                hooks({"name": "a", "url": "https://hooks.example.com/x", **spec}, env=env)
+            self.assertIn("control character", str(caught.exception))
+            self.assertNotIn("X-Injected", str(caught.exception))
+
+    def test_a_redirect_fails_the_delivery_and_is_not_followed(self):
+        target, reached = serve(lambda h: (h.send_response(202), h.end_headers()))
+        self.addCleanup(target.server_close)
+        self.addCleanup(target.shutdown)
+        elsewhere = f"http://127.0.0.1:{target.server_port}/stolen"
+
+        def redirect(handler):
+            handler.send_response(302)
+            handler.send_header("Location", elsewhere)
+            handler.end_headers()
+        source, seen = serve(redirect)
+        self.addCleanup(source.server_close)
+        self.addCleanup(source.shutdown)
+        (hook,) = hooks({"name": "siem", "url": f"http://127.0.0.1:{source.server_port}/in",
+                         "headers": {"Authorization": "Bearer secret-token"}, "max_retries": 2})
+        alert = hook.take(build.event(1000.0, "198.51.100.1"))
+        with self.assertLogs("oluso", "WARNING") as logged:
+            self.assertFalse(Alerter([hook], sleep=lambda s: None).deliver(hook, alert))
+        self.assertEqual((seen, reached), ([("POST", "/in", "Bearer secret-token")], []))
+        self.assertIn("answered 302, a redirect", logged.output[0])
+        self.assertNotIn("127.0.0.1", " ".join(logged.output))
+
+    def test_logs_name_the_error_but_not_the_url_or_its_message(self):
+        (hook,) = hooks({"name": "siem", "url": "https://user:pw@siem.example.com/in?key=k", "max_retries": 0})
+
+        def down(request, timeout):
+            raise urllib.error.URLError(OSError("could not reach https://user:pw@siem.example.com/in?key=k"))
+        with self.assertLogs("oluso", "WARNING") as logged:
+            self.assertFalse(Alerter([hook], opener=down).deliver(hook, hook.take(build.event(1.0, "198.51.100.1"))))
+        text = " ".join(logged.output)
+        self.assertIn("(OSError)", text)
+        self.assertNotIn("siem.example.com", text)
 
 
 class AppTests(unittest.TestCase):

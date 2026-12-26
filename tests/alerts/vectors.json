@@ -312,6 +312,7 @@
       "type": "oluso.alert",
       "version": 1,
       "hook": "siem",
+      "site": "app.example.com",
       "host": "app.example.com",
       "route": "login",
       "reason": "login-ip-pace",
@@ -321,6 +322,7 @@
       "addresses": 1,
       "first_seen": 1798300000.25,
       "last_seen": 1798300000.25,
+      "held_back": 0,
       "event": {
        "ts": 1798300000.25,
        "reference": "ref-1798300000250",
@@ -352,7 +354,7 @@
    "headers": {
     "Authorization": "Bearer token-for-tests"
    },
-   "signature": "t=1798301040,v1=f1bb21b86d1b13866816fd1ce6525f348028a514cacad66b6a159c462ae630f4"
+   "signature": "t=1798301040,v1=c082291a72ba36f9ac1c27a4b955fe6e4164c978ab35e9ee3dcf78614e747caf"
   },
   {
    "event": 0,
@@ -373,6 +375,7 @@
       "type": "oluso.alert",
       "version": 1,
       "hook": "pager",
+      "site": "app.example.com",
       "host": "app.example.com",
       "route": "login",
       "reason": "login-ip-pace",
@@ -382,6 +385,7 @@
       "addresses": 1,
       "first_seen": 1798300000.25,
       "last_seen": 1798300000.25,
+      "held_back": 0,
       "event": {
        "ts": 1798300000.25,
        "reference": "ref-1798300000250",
@@ -419,6 +423,7 @@
     "type": "oluso.alert",
     "version": 1,
     "hook": "raw",
+    "site": "app.example.com",
     "host": "app.example.com",
     "route": "login",
     "reason": "login-ip-pace",
@@ -428,6 +433,7 @@
     "addresses": 1,
     "first_seen": 1798300000.25,
     "last_seen": 1798300000.25,
+    "held_back": 0,
     "event": {
      "ts": 1798300000.25,
      "reference": "ref-1798300000250",
@@ -463,6 +469,7 @@
     "type": "oluso.alert",
     "version": 1,
     "hook": "raw",
+    "site": "app.example.com",
     "host": "app.example.com",
     "route": "login",
     "reason": "login-ip-pace",
@@ -472,6 +479,7 @@
     "addresses": 1,
     "first_seen": 1798300010.5,
     "last_seen": 1798300010.5,
+    "held_back": 0,
     "event": {
      "ts": 1798300010.5,
      "reference": "ref-1798300010500",
@@ -507,6 +515,7 @@
     "type": "oluso.alert",
     "version": 1,
     "hook": "raw",
+    "site": "app.example.com",
     "host": "app.example.com",
     "route": "login",
     "reason": "login-ip-pace",
@@ -516,6 +525,7 @@
     "addresses": 1,
     "first_seen": 1798300020.75,
     "last_seen": 1798300020.75,
+    "held_back": 0,
     "event": {
      "ts": 1798300020.75,
      "reference": "ref-1798300020750",
@@ -606,6 +616,7 @@
       "type": "oluso.alert",
       "version": 1,
       "hook": "siem",
+      "site": "app.example.com",
       "host": "app.example.com",
       "route": "login",
       "reason": "login-ip-pace",
@@ -615,6 +626,7 @@
       "addresses": 3,
       "first_seen": 1798300010.5,
       "last_seen": 1798300400.125,
+      "held_back": 0,
       "event": {
        "ts": 1798300400.125,
        "reference": "ref-1798300400125",
@@ -646,7 +658,7 @@
    "headers": {
     "Authorization": "Bearer token-for-tests"
    },
-   "signature": "t=1798301040,v1=28624042268035dfde9fc64d295f733c882abd8c9bde675753e1aad67b1f2c87"
+   "signature": "t=1798301040,v1=58782913a4c57d5f9b5511dad2febd2cd753d0fad4bcce40f696ea8326a5f587"
   },
   {
    "event": 3,
@@ -655,6 +667,7 @@
     "type": "oluso.alert",
     "version": 1,
     "hook": "raw",
+    "site": "app.example.com",
     "host": "app.example.com",
     "route": "login",
     "reason": "login-ip-pace",
@@ -664,6 +677,7 @@
     "addresses": 1,
     "first_seen": 1798300400.125,
     "last_seen": 1798300400.125,
+    "held_back": 0,
     "event": {
      "ts": 1798300400.125,
      "reference": "ref-1798300400125",
@@ -762,6 +776,7 @@
       "type": "oluso.alert",
       "version": 1,
       "hook": "siem",
+      "site": "app.example.com",
       "host": "app.example.com",
       "route": "checkout",
       "reason": "card_testing",
@@ -771,6 +786,7 @@
       "addresses": 1,
       "first_seen": 1798300402.5,
       "last_seen": 1798300402.5,
+      "held_back": 0,
       "event": {
        "ts": 1798300402.5,
        "reference": "ref-1798300402500",
@@ -802,7 +818,7 @@
    "headers": {
     "Authorization": "Bearer token-for-tests"
    },
-   "signature": "t=1798301040,v1=c09ca6465d372ce1483815cf39afc9f60867218d528b5dd03a88162423ad2a8b"
+   "signature": "t=1798301040,v1=de517bc946e6317664d42c874d3da1b4e30172da8623765481c564cb144f5637"
   },
   {
    "event": 5,
@@ -823,6 +839,7 @@
       "type": "oluso.alert",
       "version": 1,
       "hook": "pager",
+      "site": "app.example.com",
       "host": "app.example.com",
       "route": "checkout",
       "reason": "card_testing",
@@ -832,6 +849,7 @@
       "addresses": 1,
       "first_seen": 1798300402.5,
       "last_seen": 1798300402.5,
+      "held_back": 0,
       "event": {
        "ts": 1798300402.5,
        "reference": "ref-1798300402500",
@@ -924,6 +942,7 @@
       "type": "oluso.alert",
       "version": 1,
       "hook": "siem",
+      "site": "app.example.com",
       "host": "app.example.com",
       "route": "login",
       "reason": "login-ip-pace",
@@ -933,6 +952,7 @@
       "addresses": 1,
       "first_seen": 1798301030.0,
       "last_seen": 1798301030.0,
+      "held_back": 0,
       "event": {
        "ts": 1798301030.0,
        "reference": "ref-1798301030000",
@@ -964,7 +984,7 @@
    "headers": {
     "Authorization": "Bearer token-for-tests"
    },
-   "signature": "t=1798301040,v1=1083490810040501f9680c5c05eb0151266a1fe6f82b95f179ba065f6f5c0804"
+   "signature": "t=1798301040,v1=2a3cdeb2581f66032bfe438e68fca47ad82cc069ea4617f0cf28773391015642"
   },
   {
    "event": 7,
@@ -985,6 +1005,7 @@
       "type": "oluso.alert",
       "version": 1,
       "hook": "pager",
+      "site": "app.example.com",
       "host": "app.example.com",
       "route": "login",
       "reason": "login-ip-pace",
@@ -994,6 +1015,7 @@
       "addresses": 4,
       "first_seen": 1798300010.5,
       "last_seen": 1798301030.0,
+      "held_back": 0,
       "event": {
        "ts": 1798301030.0,
        "reference": "ref-1798301030000",
@@ -1031,6 +1053,7 @@
     "type": "oluso.alert",
     "version": 1,
     "hook": "raw",
+    "site": "app.example.com",
     "host": "app.example.com",
     "route": "login",
     "reason": "login-ip-pace",
@@ -1040,6 +1063,7 @@
     "addresses": 1,
     "first_seen": 1798301030.0,
     "last_seen": 1798301030.0,
+    "held_back": 0,
     "event": {
      "ts": 1798301030.0,
      "reference": "ref-1798301030000",

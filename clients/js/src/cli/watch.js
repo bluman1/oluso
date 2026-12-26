@@ -153,11 +153,11 @@ function summaryAlert(blocks, hookName) {
   const stamps = blocks.map((item) => Number(item.ts));
   const latest = blocks.reduce((best, item) => (item.ts > best.ts ? item : best));
   return {
-    type: "oluso.alert", version: 1, hook: hookName, host, route, reason, verdict: "block",
+    type: "oluso.alert", version: 1, hook: hookName, site: host, host, route, reason, verdict: "block",
     enforced: blocks.every((item) => item.enforced === true), requests: blocks.length,
     addresses: new Set(blocks.filter((item) => typeof item.ip === "string").map((item) => item.ip)).size,
     first_seen: stamps.reduce((a, b) => Math.min(a, b)), last_seen: stamps.reduce((a, b) => Math.max(a, b)),
-    event: { ...latest },
+    held_back: 0, event: { ...latest },
   };
 }
 

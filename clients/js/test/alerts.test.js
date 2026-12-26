@@ -1,6 +1,7 @@
 // Alerts from inside the app. The vectors come from oluso/alerts.py (tests/alerts/build.py); this engine must send the
 // same alerts for the same events.
 import assert from "node:assert/strict";
+import { createServer } from "node:http";
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -8,7 +9,7 @@ import { Readable } from "node:stream";
 import { after, before, beforeEach, test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { main } from "../src/cli/index.js";
-import { Alerter, loadAlerts, render, signature } from "../src/engine/alerts.js";
+import { Alerter, loadAlerts, render, signature, summary } from "../src/engine/alerts.js";
 import { MemoryStore, Runtime, setLogger } from "../src/engine/index.js";
 import { BROWSER, SECRET } from "./engine-helpers.js";
 
@@ -114,6 +115,104 @@ test("a signed webhook, retried on a server error but not on a refusal", async (
   assert.equal(await strict.deliver(hook, alert), false);
   assert.equal(refused.sent.length, 1);
   assert.match(logged.at(-1), /refused with 400/);
+});
+
+// A sender who knows alerts are on tries to flood them, inject into them, or steal what they carry.
+
+test("changing the Host header is still one attack", () => {
+  const [hook] = hooks([{ name: "ops", url: "https://hooks.example.com/x" }]);
+  const sent = Array.from({ length: 50 }, (_, n) =>
+    hook.take(event(1000 + n, "198.51.100.1", { host: `x${n}.example.com` }), "*"));
+  assert.equal(sent.filter(Boolean).length, 1);
+  assert.deepEqual([sent[0].site, sent[0].host], ["*", "x0.example.com"]);
+});
+
+test("the runtime groups by the policy's site", async () => {
+  const { fetch, sent } = fakeFetch(202);
+  const settings = { POLICY: { version: "test", mode: "enforce" }, CHALLENGE_SECRET: SECRET, LOG_EVENTS: false,
+    ALERTS: { hooks: [{ name: "ops", url: "https://hooks.example.com/x" }] } };
+  const runtime = new Runtime(settings, { store: new MemoryStore(), clock: () => 1798300000, fetch });
+  for (let n = 0; n < 5; n++) {
+    const request = new Request(`https://h${n}.example.com/?id=1%20UNION%20SELECT%201,2--`, { headers: BROWSER });
+    assert.equal((await runtime.check(request, { ip: "192.0.2.30" })).decision.verdict, "block");
+  }
+  await runtime.alerter.flush();
+  const alerts = sent.map((item) => JSON.parse(item.body));
+  assert.ok(alerts.length >= 1 && alerts.length < 5, `${alerts.length} alerts for 5 hosts`);
+  assert.ok(alerts.every((alert) => alert.site === "*"));
+  assert.equal(new Set(alerts.map((alert) => alert.reason)).size, alerts.length, "one alert for each reason");
+});
+
+test("a host that isn't a hostname shows as a question mark, and Slack text is escaped", () => {
+  const [hook] = hooks([{ name: "ops", url: "https://hooks.example.com/x", format: "slack", cooldown_sec: 0 }]);
+  const bad = hook.take(event(1000, "198.51.100.1", { host: "<!channel> click <https://evil.example|here>" }));
+  assert.deepEqual([bad.site, bad.host], ["?", "?"]);
+  assert.doesNotMatch(render(hook, bad).text, /</);
+  const routed = hook.take(event(1001, "198.51.100.1", { route: "a<b>&c" }));
+  assert.match(render(hook, routed).text, /on a&lt;b&gt;&amp;c \(/);
+});
+
+test("at most max_per_minute alerts, and the next says how many were held", () => {
+  const [hook] = hooks([{ name: "ops", url: "https://hooks.example.com/x", max_per_minute: 2, cooldown_sec: 0 }]);
+  const sent = Array.from({ length: 10 }, (_, n) => hook.take(event(1000 + n, "198.51.100.1", { route: `r${n}` })));
+  assert.equal(sent.filter(Boolean).length, 2);
+  const later = hook.take(event(1061, "198.51.100.1", { route: "r9" }));
+  assert.deepEqual([later.held_back, later.requests], [8, 2]);
+  assert.ok(summary(later).endsWith(" 8 other alerts held back by max_per_minute."));
+  assert.equal(hook.take(event(1062, "198.51.100.1", { route: "r8" })).held_back, 0);
+  assert.throws(() => hooks([{ name: "a", url: "https://hooks.example.com/x", max_per_minute: 0 }]),
+    /max_per_minute is a whole number of 1 or more/);
+});
+
+test("a control character in a header stops the app", () => {
+  const url = "https://hooks.example.com/x";
+  for (const [spec, env] of [[{ headers: { Authorization: "${TOKEN}" } }, { TOKEN: "t\r\nX-Injected: 1" }],
+    [{ headers: { "X-A\nB": "v" } }, {}], [{ url: "https://hooks.example.com/${P}" }, { P: "x\ny" }]]) {
+    assert.throws(() => hooks([{ name: "a", url, ...spec }], env), (error) =>
+      /control character/.test(error.message) && !/X-Injected/.test(error.message));
+  }
+});
+
+/** A local server that calls answer(request, response) and keeps what it was sent. */
+async function serve(answer) {
+  const seen = [];
+  const server = createServer((request, response) => {
+    seen.push([request.method, request.url, request.headers.authorization]);
+    request.resume();
+    request.on("end", () => answer(request, response));
+  });
+  await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+  return { server, seen, port: server.address().port };
+}
+
+test("a redirect fails the delivery and is not followed", async () => {
+  const target = await serve((_, response) => { response.writeHead(202).end(); });
+  const source = await serve((_, response) => {
+    response.writeHead(302, { Location: `http://127.0.0.1:${target.port}/stolen` }).end();
+  });
+  try {
+    const [hook] = hooks([{ name: "siem", url: `http://127.0.0.1:${source.port}/in`,
+      headers: { Authorization: "Bearer secret-token" }, max_retries: 2 }]);
+    const alerter = new Alerter([hook], { sleep: async () => {} });
+    assert.equal(await alerter.deliver(hook, hook.take(event(1000, "198.51.100.1"))), false);
+    assert.deepEqual([source.seen, target.seen], [[["POST", "/in", "Bearer secret-token"]], []]);
+    assert.match(logged.at(-1), /answered 302, a redirect/);
+    assert.doesNotMatch(logged.join(" "), /127\.0\.0\.1/);
+  } finally {
+    source.server.close();
+    target.server.close();
+  }
+});
+
+test("logs name the error but not the URL or its message", async () => {
+  const [hook] = hooks([{ name: "siem", url: "https://user:pw@siem.example.com/in?key=k", max_retries: 0 }]);
+  const down = async (url) => {
+    throw new TypeError(`fetch failed for ${url}`, { cause: { code: "ECONNREFUSED", message: url } });
+  };
+  const alerter = new Alerter([hook], { fetch: down });
+  assert.equal(await alerter.deliver(hook, hook.take(event(1, "198.51.100.1"))), false);
+  assert.match(logged.join(" "), /\(ECONNREFUSED\)/);
+  assert.doesNotMatch(logged.join(" "), /siem\.example\.com/);
 });
 
 test("the runtime sends an alert when it blocks an attack, and a dead receiver doesn't reach the request", async () => {

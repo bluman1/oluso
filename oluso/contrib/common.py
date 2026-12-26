@@ -261,8 +261,17 @@ def _wants_page(req: Request) -> bool:
     return req.method in ("GET", "HEAD") and "text/html" in req.header("accept")
 
 
+@dataclass(frozen=True)
+class _HostOnly:
+    host: str
+
+
 class Runtime:
     """The engine and everything around it that an adapter needs. One per app, shared by its threads."""
+
+    def _site(self, host: str) -> str:
+        """The policy's site for a host, which only the host decides."""
+        return self.engine.policy.site(_HostOnly(host))
 
     def __init__(self, values: Mapping, secret_fallback: Optional[bytes] = None,
                  salt_fallback: Optional[bytes] = None, clock: Callable[[], float] = time.time):
@@ -279,7 +288,7 @@ class Runtime:
         if not isinstance(providers, (list, tuple)):
             raise ValueError('CHALLENGE_PROVIDERS is a list, as in ["myapp.oluso.AcmeProvider"]')
         hooks = load_alerts(conf["ALERTS"])
-        self.alerter = Alerter(hooks, clock=clock) if hooks else None
+        self.alerter = Alerter(hooks, clock=clock, site=self._site) if hooks else None
         self.engine, self.watcher = build_engine(
             conf["POLICY"], conf["RULEPACK"], store=store,
             sink=chain(log_event if conf["LOG_EVENTS"] else None, self.alerter),

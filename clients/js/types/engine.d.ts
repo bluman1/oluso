@@ -485,6 +485,8 @@ export interface AlertHook {
   timeout_ms?: number;
   max_retries?: number;
   cooldown_sec?: number;
+  /** The most alerts this hook sends in a minute. Default 30. */
+  max_per_minute?: number;
 }
 
 export interface AlertSettings {
@@ -492,8 +494,9 @@ export interface AlertSettings {
 }
 
 export class Alerter {
+  /** site maps a request's host to the policy's site, so alerts group the way counters do. */
   constructor(hooks: unknown[], options?: { queue?: number; clock?: () => number; fetch?: typeof fetch;
-    sleep?: (seconds: number) => Promise<void> });
+    sleep?: (seconds: number) => Promise<void>; site?: ((host: string) => string) | null });
   readonly dropped: number;
   readonly sent: Record<string, number>;
   readonly failed: Record<string, number>;
