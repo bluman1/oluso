@@ -331,7 +331,8 @@ Two open-source detectors judged the same lab requests, in the same order, in co
   syntax rules. Its 1.0.0 bundle scored each request in two forms: the full raw request, and the form its docs give for
   an Envoy filter, which is the request line and the first 1,024 bytes of the body with no headers. A request counts as
   flagged when Alderson returns any of its three alert actions (`auto_block`, `incident_page`, or `verify`) at its
-  default thresholds.
+  default thresholds. Its shadow warm-up (`--shadow-warmup`), which first watches a set number of a site's requests
+  and sets the thresholds from them, was off, as it is by default.
 - The [OWASP Core Rule Set](https://coreruleset.org/) is the rule set that ModSecurity and Coraza run. Version 4.32.0,
   in the project's nginx image, ran at its defaults: paranoia level 1, and a block once a request's anomaly score
   reaches 5. Each request was sent to it as recorded, with its body cut at 4,096 bytes, as Alderson's was. A request
@@ -408,6 +409,11 @@ have stopped most real customers along with the attackers. The Core Rule Set fla
 from the operator's own servers, and at most 1.6% of any attack. It judges each request on its own and looks for
 attack payloads and protocol faults, and these attacks were ordinary sign-in tries and API calls sent too often or
 from too many addresses.
+
+Those are Alderson's default thresholds, with its warm-up off. With one threshold picked after the fact, at the level
+that flags no more than 1% of the good requests, it caught at most 15.7% of any attack in the 25 December copy as
+logged. At the level that flags none of them, it caught at most 0.3%. That test used the best of Alderson's scores.
+Its warm-up, which was not tried here, sets a separate threshold for each kind of request.
 
 ## What the numbers don't show
 

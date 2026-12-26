@@ -578,9 +578,10 @@ The two other detectors in the lab comparison below judged the same traffic. Ald
 | Attack requests caught as logged, 5 attacks | 100% | 91.9% to 100% | 0% to 1.6% |
 | Attack requests caught, a setup per address | 90.0% to 99.96% | 94.9% to 100% | 0% to 1.6% |
 
-Acting on Alderson's flags would have stopped most real customers along with the attackers. The Core Rule Set looks
-for attack payloads in each request on its own, so ordinary sign-in tries and API calls sent too often, or from too
-many addresses, pass it.
+At its default settings, acting on Alderson's flags would have stopped most real customers along with the attackers. Set
+after the fact to flag no more than 1% of the good requests, it caught at most 15.7% of any attack. The Core Rule Set
+looks for attack payloads in each request on its own, so ordinary sign-in tries and API calls sent too often, or from
+too many addresses, pass it.
 [Effectiveness](docs/effectiveness.md#other-detectors-on-the-real-traffic) has every group.
 
 ## Results on public lab datasets
