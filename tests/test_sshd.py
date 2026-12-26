@@ -48,7 +48,7 @@ class ReaderTests(unittest.TestCase):
         rsyslog = "2026-12-26T10:00:01.250000+00:00 web1 sshd[7]: Invalid user oracle from 203.0.113.5 port 1"
         journal = "2026-12-26T11:00:01+0100 web1 sshd[8]: Invalid user oracle from 203.0.113.6 port 2"
         first, second = read(rsyslog, journal)
-        self.assertEqual(first.ts, at("2026-12-26 10:00:01.25"))
+        self.assertEqual(first.ts, at("2026-12-26 10:00:01.250000"))
         self.assertEqual(second.ts, at("2026-12-26 10:00:01"))
 
     def test_reads_journal_json_and_the_newer_program_names(self):
@@ -162,6 +162,66 @@ class ReaderTests(unittest.TestCase):
                   "SYSLOG_IDENTIFIER": "sshd", "MESSAGE": "Invalid user a from 203.0.113.5 port 1"}
         (odd,) = read(json.dumps(record))
         self.assertEqual(odd.host, "ssh")
+
+    def test_a_port_used_again_after_its_connection_ended_is_a_new_connection(self):
+        ip = "203.0.113.5"
+        events = read(
+            line("2026-12-26 10:00:01", f"Invalid user a from {ip} port 40000"),
+            line("2026-12-26 10:00:01", f"Connection closed by invalid user a {ip} port 40000 [preauth]"),
+            line("2026-12-26 10:05:00", f"Invalid user b from {ip} port 40000"),
+            line("2026-12-26 10:05:00", f"Received disconnect from {ip} port 40000:11: Bye Bye [preauth]"),
+            line("2026-12-26 10:05:01", f"Disconnected from invalid user b {ip} port 40000 [preauth]"),
+            line("2026-12-26 10:10:00", f"Connection closed by {ip} port 40000 [preauth]"),
+            line("2026-12-26 10:20:00", f"Accepted publickey for ops from {ip} port 40000 ssh2: ED25519 SHA256:abc"),
+            line("2026-12-26 10:30:00", f"Received disconnect from {ip} port 40000:11: disconnected by user"),
+            line("2026-12-26 10:40:00", f"Accepted publickey for ops from {ip} port 40000 ssh2: ED25519 SHA256:abc"))
+        self.assertEqual([(e.kind, e.user) for e in events],
+                         [("attempt", "a"), ("attempt", "b"), ("left", ""), ("accepted", "ops"), ("accepted", "ops")])
+
+    def test_a_port_quiet_for_longer_than_sign_in_takes_is_a_new_connection(self):
+        events = read(line("2026-12-26 10:00:01", "Invalid user a from 203.0.113.5 port 40000"),
+                      line("2026-12-26 10:20:00", "Invalid user b from 203.0.113.5 port 40000"),
+                      line("2026-12-26 10:20:01", "Failed password for invalid user b from 203.0.113.5 port 40000 "
+                                                  "ssh2"))
+        self.assertEqual([e.user for e in events], ["a", "b"])
+
+    def test_each_key_a_client_offers_and_the_server_refuses_counts(self):
+        events = read(*[line("2026-12-26 10:00:0" + str(n), "Failed publickey for invalid user git from 203.0.113.5 "
+                                                            f"port 40000 ssh2: RSA SHA256:key{n}") for n in (1, 2, 3)])
+        self.assertEqual([(e.kind, e.method, e.user) for e in events], [("attempt", "publickey", "git")] * 3)
+
+    def test_a_line_that_reads_two_ways_is_skipped(self):
+        # A certificate's ID is the client's own text, and sshd writes it after the address.
+        cert = "ED25519-CERT SHA256:abc ID x from 198.51.100.7 port 1 ssh2: RSA SHA256:def ID y (serial 0) CA ED25519 "
+        events = read(
+            line("2026-12-26 10:00:01", f"Failed publickey for root from 203.0.113.5 port 40000 ssh2: {cert}SHA256:g"),
+            line("2026-12-26 10:00:02", "Connection closed by authenticating user root 203.0.113.5 port 40000 "
+                                        "[preauth]"),
+            line("2026-12-26 10:00:03", f"Accepted publickey for ops from 203.0.113.6 port 40001 ssh2: {cert}SHA256:g"))
+        self.assertEqual([(e.kind, e.ip) for e in events], [("attempt", "203.0.113.5")])
+
+    def test_lines_end_only_at_a_newline(self):
+        record = {"__REALTIME_TIMESTAMP": "1798279200000000", "_HOSTNAME": "web2", "SYSLOG_IDENTIFIER": "sshd",
+                  "MESSAGE": "Invalid user a\u2028Dec 26 10:00:00 web1 sshd[1]: Failed password for root from "
+                             "198.51.100.7 port 1 ssh2: x"}
+        text = json.dumps(record, ensure_ascii=False) + "\n"
+        text += ("Dec 26 10:00:00 web1 sudo[5]: x\rDec 26 10:00:01 web1 sshd[1]: Invalid user b from 198.51.100.8 "
+                 "port 2\n")
+        stdin = io.TextIOWrapper(io.BytesIO(text.encode()))
+        with mock.patch("sys.stdin", stdin):
+            self.assertEqual(list(sshd.read_events(sshd.open_lines("-"), year=2026, tz=UTC)), [])
+        with tempfile.TemporaryDirectory() as tmp:
+            path = os.path.join(tmp, "auth.log")
+            with open(path, "wb") as fh:
+                fh.write(text.encode())
+            self.assertEqual(list(sshd.read_events(sshd.open_lines(path), year=2026, tz=UTC)), [])
+
+    def test_a_journal_record_another_program_wrote_as_sshd_is_ignored(self):
+        record = {"__REALTIME_TIMESTAMP": "1798279200000000", "_HOSTNAME": "web2", "SYSLOG_IDENTIFIER": "sshd",
+                  "_COMM": "logger", "MESSAGE": "Invalid user a from 198.51.100.7 port 1"}
+        self.assertEqual(read(json.dumps(record)), [])
+        record["_COMM"] = "sshd-session"
+        self.assertEqual(len(read(json.dumps(record))), 1)
 
     def test_connections_are_forgotten_past_the_limit(self):
         reader = sshd.Reader(year=2026, tz=UTC, max_connections=2)

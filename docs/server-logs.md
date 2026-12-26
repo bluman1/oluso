@@ -93,8 +93,13 @@ user the server doesn't have reports the outcome `unknown_user`.
 
 A client chooses its username, and sshd writes it before the address. A username such as
 `x from 198.51.100.7 port 22` can't move a try to another address: the reader takes the address and port that sshd
-put last in the line. It skips a line that names a host in place of an address, since reverse DNS lets a client choose
-the name.
+put last in the line. A certificate's ID is also the client's text, and sshd writes it after the address, so a line
+that reads with two different addresses is skipped. So is a line that names a host in place of an address, since
+reverse DNS lets a client choose the name. In `journalctl -o json`, the reader goes by the program journald saw write
+the record, so a program that only calls itself `sshd` adds nothing.
+
+Each connection counts once however many lines it writes, and a client that connects again from the same port starts
+a new connection once the old one has closed.
 
 The reader takes classic syslog lines (`Dec 26 10:00:01 web1 sshd[4242]: ...`), the ISO times that newer rsyslog and
 `journalctl -o short-iso` write, and `journalctl -o json`. It reads `sshd`, and the `sshd-session` and `sshd-auth`

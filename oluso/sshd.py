@@ -15,7 +15,9 @@ Oluso reads the log; it doesn't hold a connection. Turn its blocks into a firewa
 
 sshd writes the address it connected to, and the username as the client sent it. A username can hold anything, such
 as text that looks like " from 198.51.100.7 port 22", so the reader takes the address sshd itself put at the end of
-the line, and keeps only addresses, never names a client could have chosen through reverse DNS.
+the line, and keeps only addresses, never names a client could have chosen through reverse DNS. Some lines carry the
+client's text on both sides of the address, such as a certificate's ID after it; a line that reads with two different
+addresses is skipped.
 """
 from __future__ import annotations
 
@@ -40,6 +42,8 @@ STATUS = {"attempt": 401, "accepted": 200, "probe": 0, "left": 0}
 UNKNOWN_USER = "unknown_user"  # the outcome for a user sshd doesn't have, when the policy declares it
 DEFAULT_HOST = "ssh"
 MAX_CONNECTIONS = 100_000
+TRAILING = 5.0  # seconds: the lines sshd writes as a connection closes come together
+GRACE = 600.0  # seconds: longer than sshd gives a client to sign in (LoginGraceTime, 120 by default)
 
 MONTHS = {name: n for n, name in enumerate(("Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct",
                                             "Nov", "Dec"), start=1)}
@@ -57,32 +61,35 @@ _ADDR = r"(?P<ip>[0-9A-Fa-f:.]+) port (?P<port>\d+)"
 _ADDR_PORT_OPTIONAL = r"(?P<ip>[0-9A-Fa-f:.]+)(?: port (?P<port>\d+))?"
 _WHO = r"(?P<who>authenticating|invalid) user (?P<user>.*)"
 
-# (kind, pattern). attempt patterns name the user; a None kind is a line about a connection that adds nothing.
-_PATTERNS: Tuple[Tuple[str, "re.Pattern[str]"], ...] = tuple((kind, re.compile(text)) for kind, text in (
-    ("invalid", r"Invalid user (?P<user>.*) from " + _ADDR_PORT_OPTIONAL),
-    ("failed", r"Failed (?P<method>\S+) for (?P<invalid>invalid user )?(?P<user>.*) from " + _ADDR_PORT_OPTIONAL
-     + r"(?: ssh2)?"),
-    ("closed", r"Connection (?:closed|reset) by " + _WHO + " " + _ADDR + r" \[preauth\]"),
-    ("closed", r"Disconnected from " + _WHO + " " + _ADDR + r" \[preauth\]"),
-    ("closed", r"Disconnecting " + _WHO + " " + _ADDR + r": Too many authentication failures \[preauth\]"),
-    ("closed", r"maximum authentication attempts exceeded for (?P<invalid>invalid user )?(?P<user>.*) from "
+_TAIL = r"(?: ssh2(?:: .*)?)?"  # after the address: the protocol, then what sshd adds, such as the key's fingerprint
+_PATTERNS_TEXT = (  # (kind, whether the line closes the connection, pattern)
+    ("invalid", False, r"Invalid user (?P<user>.*) from " + _ADDR_PORT_OPTIONAL),
+    ("failed", False, r"Failed (?P<method>\S+) for (?P<invalid>invalid user )?(?P<user>.*) from " + _ADDR_PORT_OPTIONAL
+     + _TAIL),
+    ("closed", True, r"Connection (?:closed|reset) by " + _WHO + " " + _ADDR + r" \[preauth\]"),
+    ("closed", True, r"Disconnected from " + _WHO + " " + _ADDR + r" \[preauth\]"),
+    ("closed", True, r"Disconnecting " + _WHO + " " + _ADDR + r": Too many authentication failures \[preauth\]"),
+    ("closed", True, r"maximum authentication attempts exceeded for (?P<invalid>invalid user )?(?P<user>.*) from "
      + _ADDR + r" ssh2 \[preauth\]"),
-    ("closed", r"User (?P<user>.*) from " + _ADDR_PORT_OPTIONAL + r" not allowed because .*"),
-    ("accepted", r"Accepted (?P<method>\S+) for (?P<user>.*) from " + _ADDR_PORT_OPTIONAL
-     + r"(?: ssh2)?(?:: .*)?"),
-    ("probe", r"banner exchange: Connection from " + _ADDR + r": .*"),
-    ("probe", r"Bad protocol version identification '.*' from " + _ADDR_PORT_OPTIONAL),
-    ("probe", r"Protocol major versions differ for " + _ADDR + r": .*"),
-    ("probe", r"ssh_dispatch_run_fatal: Connection from " + _ADDR + r": (?:message authentication code incorrect|"
-     r"incorrect signature|invalid format|error in libcrypto|Connection corrupted)(?: \[preauth\])?"),
+    ("closed", False, r"User (?P<user>.*) from " + _ADDR_PORT_OPTIONAL + r" not allowed because .*"),
+    ("accepted", False, r"Accepted (?P<method>\S+) for (?P<user>.*) from " + _ADDR_PORT_OPTIONAL + _TAIL),
+    ("probe", True, r"banner exchange: Connection from " + _ADDR + r": .*"),
+    ("probe", True, r"Bad protocol version identification '.*' from " + _ADDR_PORT_OPTIONAL),
+    ("probe", True, r"Protocol major versions differ for " + _ADDR + r": .*"),
+    ("probe", True, r"ssh_dispatch_run_fatal: Connection from " + _ADDR + r": (?:message authentication code "
+     r"incorrect|incorrect signature|invalid format|error in libcrypto|Connection corrupted)(?: \[preauth\])?"),
     # A client that can't agree on algorithms, such as an old deploy tool's, is a client: it left before it tried.
-    ("left", r"Unable to negotiate with " + _ADDR + r": no matching .*"),
-    ("left", r"Connection (?:closed|reset) by " + _ADDR + r"(?: \[preauth\])?"),
-    ("left", r"Disconnected from " + _ADDR + r"(?: \[preauth\])?"),
-    ("left", r"Received disconnect from " + _ADDR + r":\d+: .*"),
-    ("left", r"Timeout before authentication for " + _ADDR),
-    ("left", r"Did not receive identification string from " + _ADDR_PORT_OPTIONAL),
-))
+    ("left", True, r"Unable to negotiate with " + _ADDR + r": no matching .*"),
+    ("left", True, r"Connection (?:closed|reset) by " + _ADDR + r"(?: \[preauth\])?"),
+    ("left", True, r"Disconnected from " + _ADDR + r"(?: \[preauth\])?"),
+    ("left", True, r"Received disconnect from " + _ADDR + r":\d+: .*"),
+    ("left", True, r"Timeout before authentication for " + _ADDR),
+    ("left", True, r"Did not receive identification string from " + _ADDR_PORT_OPTIONAL),
+)
+# Each pattern twice: taking the client's text greedily finds the last address that fits, and lazily the first. When
+# the two disagree, the line reads two ways, and the reader can't tell which address sshd wrote.
+_PATTERNS: Tuple[Tuple[str, bool, "re.Pattern[str]", "re.Pattern[str]"], ...] = tuple(
+    (kind, closes, re.compile(text), re.compile(text.replace(".*", ".*?"))) for kind, closes, text in _PATTERNS_TEXT)
 
 
 @dataclass(frozen=True)
@@ -98,11 +105,20 @@ class SshEvent:
 
 
 class _Connection:
-    __slots__ = ("counted", "failed", "probe", "left", "accepted")
+    __slots__ = ("counted", "failed", "probe", "left", "accepted", "last", "closed")
 
     def __init__(self):
         self.counted = self.failed = 0
-        self.probe = self.left = self.accepted = False
+        self.probe = self.left = self.accepted = self.closed = False
+        self.last = 0.0
+
+    def starts_anew(self, ts: float, closes: bool) -> bool:
+        """Whether a line at ts, from the same address and port, belongs to a later connection. A client can use a
+        port again once its connection has closed, and one that hasn't signed in can't still be connected past
+        GRACE."""
+        if self.closed:
+            return not closes or ts - self.last > TRAILING
+        return not self.accepted and ts - self.last > GRACE
 
 
 def _host(value) -> str:
@@ -185,8 +201,8 @@ class Reader:
             return None
         if not isinstance(record, dict):
             return None
-        names = {record.get("SYSLOG_IDENTIFIER"), record.get("_COMM")}
-        if not names & PROGRAMS:
+        # _COMM is the program journald saw write the record; SYSLOG_IDENTIFIER is whatever name the writer gave.
+        if (record.get("_COMM") or record.get("SYSLOG_IDENTIFIER")) not in PROGRAMS:
             return None
         message = record.get("MESSAGE")
         if isinstance(message, list) and all(isinstance(b, int) and 0 <= b < 256 for b in message):
@@ -209,16 +225,16 @@ class Reader:
             return None
         return (stamp.replace(tzinfo=self.tz) if self.tz is not None else stamp).timestamp()
 
-    def _connection(self, key: Optional[tuple]) -> _Connection:
+    def _connection(self, key: Optional[tuple], ts: float, closes: bool) -> _Connection:
         if key is None:  # no port: each line stands alone
             return _Connection()
         conn = self.connections.get(key)
-        if conn is None:
+        if conn is None or conn.starts_anew(ts, closes):
             conn = self.connections[key] = _Connection()
-            while len(self.connections) > self.max_connections:
-                self.connections.popitem(last=False)
-        else:
-            self.connections.move_to_end(key)
+        self.connections.move_to_end(key)
+        while len(self.connections) > self.max_connections:
+            self.connections.popitem(last=False)
+        conn.last, conn.closed = ts, conn.closed or closes
         return conn
 
     def _message(self, ts: float, host: str, msg: str) -> List[SshEvent]:
@@ -226,17 +242,20 @@ class Reader:
             if msg.startswith(prefix):
                 msg = msg[len(prefix):]
                 break
-        for kind, pattern in _PATTERNS:
+        for kind, closes, pattern, lazily in _PATTERNS:
             match = pattern.fullmatch(msg)
             if match is None:
                 continue
+            twin = lazily.fullmatch(msg)
+            if twin is None or (twin["ip"], twin["port"]) != (match["ip"], match["port"]):
+                return []  # the line reads two ways
             ip = clean_ip(match["ip"])
             try:
                 ipaddress.ip_address(ip)
             except ValueError:
                 return []  # a name, which reverse DNS lets a client choose
             port = int(match["port"]) if match["port"] else None
-            conn = self._connection((host, ip, port) if port is not None else None)
+            conn = self._connection((host, ip, port) if port is not None else None, ts, closes)
             groups = match.groupdict()
             event = dict(ts=ts, host=host, ip=ip, port=port)
             if kind == "accepted":
@@ -290,11 +309,13 @@ def oldest_first(paths: Sequence[str]) -> List[str]:
 
 
 def open_lines(path: str) -> Iterator[str]:
+    """A log's lines, split only where it has a newline: a carriage return or a Unicode line break is part of a line."""
     if path == "-":
-        yield from sys.stdin.buffer.read().decode("utf-8", "replace").splitlines()
+        for raw in sys.stdin.buffer:
+            yield raw.decode("utf-8", "replace")
         return
     opener = gzip.open if path.endswith(".gz") else open
-    with opener(path, "rt", encoding="utf-8", errors="replace") as fh:
+    with opener(path, "rt", encoding="utf-8", errors="replace", newline="\n") as fh:
         yield from fh
 
 
@@ -423,7 +444,7 @@ def follow(path: str, reader: Reader, handle, poll: float = 1.0, sleep=time.slee
     """Read the log, then what's added to it, until interrupted. When the log is rotated (a new file at the path),
     the old file's last lines are read before the new one. When it's truncated in place, as copytruncate does, it's
     read from the top: it's shorter than what was read, or its first line changed."""
-    fh = open(path, encoding="utf-8", errors="replace")
+    fh = open(path, encoding="utf-8", errors="replace", newline="\n")
     partial = ""
 
     def drain() -> None:
@@ -458,7 +479,7 @@ def follow(path: str, reader: Reader, handle, poll: float = 1.0, sleep=time.slee
             if now.st_ino != os.fstat(fh.fileno()).st_ino:
                 drain()
                 fh.close()
-                fh = open(path, encoding="utf-8", errors="replace")
+                fh = open(path, encoding="utf-8", errors="replace", newline="\n")
                 partial, first = "", head()
             elif now.st_size < fh.tell() or (first and head() != first):
                 fh.seek(0)
