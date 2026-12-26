@@ -285,6 +285,32 @@ class AbuseTests(unittest.TestCase):
         self.assertIsNotNone(hook.take(build.event(1021.0, "198.51.100.9", route="login")))
         self.assertIsNotNone(hook.take(build.event(1022.0, "198.51.100.9", route="reset", verdict="hold")))
 
+    def test_through_the_alerter_a_cheap_flood_still_leaves_room_for_a_block(self):
+        (hook,) = hooks({"name": "ops", "url": "https://hooks.example.com/x", "max_per_minute": 4,
+                         "cooldown_sec": 0})
+        opener = Opener(202)
+        alerter = Alerter([hook], clock=lambda: 1030.0, opener=opener, sleep=lambda s: None)
+        for n in range(30):  # each one also asks for an alert naming the ones held back
+            alerter(build.event(1000.0 + n * 0.5, "198.51.100.1", route=f"r{n}", verdict="challenge",
+                                enforced=n % 2 == 0))
+        alerter(build.event(1020.0, "198.51.100.9", route="login"))
+        self.assertTrue(alerter.flush(5))
+        sent = [json.loads(request.data) for request in opener.sent]
+        self.assertEqual([alert["verdict"] for alert in sent], ["challenge", "challenge", "block"])
+
+    def test_an_alert_names_eleven_held_attacks_and_keeps_the_rest_for_the_next(self):
+        (hook,) = hooks({"name": "ops", "url": "https://hooks.example.com/x", "max_per_minute": 2,
+                         "cooldown_sec": 0})
+        for n in range(22):
+            hook.take(build.event(1000.0 + n, "198.51.100.1", route=f"r{n}"))
+        first = hook.digest(1061.0)
+        self.assertEqual((first["held_back"], len(first["also"])), (19, 10))
+        second = hook.digest(1061.5)
+        self.assertEqual((second["held_back"], len(second["also"])), (8, 8))
+        named = [a["route"] for a in (first, second)] + [b["route"] for a in (first, second) for b in a["also"]]
+        self.assertEqual(sorted(named), sorted(f"r{n}" for n in range(2, 22)))
+        self.assertIsNone(hook.digest(1062.0))
+
     def test_a_held_attack_counts_once_whatever_its_cooldown(self):
         (hook,) = hooks({"name": "ops", "url": "https://hooks.example.com/x", "max_per_minute": 1})
         self.assertIsNotNone(hook.take(build.event(1000.0, "198.51.100.1", route="r0")))

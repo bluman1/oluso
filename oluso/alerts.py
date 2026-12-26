@@ -180,26 +180,29 @@ class Hook:
 
     def digest(self, now: float) -> Optional[dict]:
         """Once the minute has room, one alert for the most serious attack held back, naming up to MAX_NAMED of the
-        others and counting the rest. None when nothing is held or the minute is still full."""
-        if not self.held or not self._room(now, True):
+        others. held_back counts every other one; those it doesn't name stay held for the next. None when nothing is
+        held or the minute is full. Attacks that aren't an enforced block or hold get only their half of the minute
+        here too, and at least one alert a minute."""
+        if not self.held or not self._room(now, any(_serious(key) for key in self.held), at_least_one=True):
             return None
         self.recent.append(now)
         ranked = sorted(self.held, key=lambda k: (not _serious(k), -self._state(k)[1]))
-        first, others = ranked[0], ranked[1:]
-        alert = self._alert(first, self._state(first), self.held[first])
-        alert["held_back"] = len(others) + self.held_over
-        alert["also"] = [self._brief(key) for key in others[:MAX_NAMED]]
-        for key in ranked:
+        named = ranked[:1 + MAX_NAMED]
+        alert = self._alert(named[0], self._state(named[0]), self.held[named[0]])
+        alert["held_back"] = len(ranked) - 1 + self.held_over
+        alert["also"] = [self._brief(key) for key in named[1:]]
+        for key in named:
             if key in self.attacks:
                 self.attacks[key][:] = [now, 0, None, set()]
-        self.held.clear()
+            del self.held[key]
         self.held_over = 0
         return alert
 
-    def _room(self, ts: float, serious: bool) -> bool:
+    def _room(self, ts: float, serious: bool, at_least_one: bool = False) -> bool:
         while self.recent and ts - self.recent[0] >= 60:
             self.recent.popleft()
-        return len(self.recent) < (self.per_minute if serious else self.per_minute // 2)
+        limit = self.per_minute if serious else self.per_minute // 2
+        return len(self.recent) < (max(1, limit) if at_least_one else limit)
 
     def _state(self, key: tuple) -> list:
         return self.attacks.get(key) or [None, 0, None, set()]
@@ -331,6 +334,15 @@ def _slack_text(text: str) -> str:
     return text.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
 
 
+def _dedup_key(alert: Mapping) -> str:
+    """One PagerDuty incident per attack. An alert that names attacks held back opens its own, so they aren't folded
+    into an incident already open for the first one."""
+    key = f"oluso:{alert['site']}:{alert['route'] or '-'}:{alert['reason']}:{alert['verdict']}"
+    if alert.get("held_back"):
+        key = f"oluso:held:{int(float(alert['last_seen']) * 1000)}:{key[6:]}"
+    return key[:255]
+
+
 def render(hook: Hook, alert: Mapping) -> dict:
     """The body the hook sends, as an object."""
     if hook.format == "event":
@@ -342,7 +354,7 @@ def render(hook: Hook, alert: Mapping) -> dict:
     if hook.format == "pagerduty":
         return {
             "routing_key": hook.routing_key, "event_action": "trigger",
-            "dedup_key": f"oluso:{alert['site']}:{alert['route'] or '-'}:{alert['reason']}:{alert['verdict']}"[:255],
+            "dedup_key": _dedup_key(alert),
             "payload": {
                 "summary": text[:1024], "source": alert["host"], "severity": "error" if serious else "warning",
                 "timestamp": _iso(alert["last_seen"]), "component": alert["route"] or "",

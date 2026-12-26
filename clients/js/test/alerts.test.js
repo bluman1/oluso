@@ -180,6 +180,31 @@ test("a flood of shadow and challenge alerts can't crowd out a block", () => {
   assert.notEqual(hook.take(event(1022, "198.51.100.9", { route: "reset", verdict: "hold" })), null);
 });
 
+test("through the alerter, a cheap flood still leaves room for a block", async () => {
+  const [hook] = hooks([{ name: "ops", url: "https://hooks.example.com/x", max_per_minute: 4, cooldown_sec: 0 }]);
+  const { fetch, sent } = fakeFetch(202);
+  const alerter = new Alerter([hook], { clock: () => 1030, fetch });
+  for (let n = 0; n < 30; n++) { // each one also asks for an alert naming the ones held back
+    alerter.take(event(1000 + n * 0.5, "198.51.100.1", { route: `r${n}`, verdict: "challenge",
+      enforced: n % 2 === 0 }));
+  }
+  alerter.take(event(1020, "198.51.100.9", { route: "login" }));
+  await alerter.flush();
+  assert.deepEqual(sent.map((item) => JSON.parse(item.body).verdict), ["challenge", "challenge", "block"]);
+});
+
+test("an alert names eleven held attacks and keeps the rest for the next", () => {
+  const [hook] = hooks([{ name: "ops", url: "https://hooks.example.com/x", max_per_minute: 2, cooldown_sec: 0 }]);
+  for (let n = 0; n < 22; n++) hook.take(event(1000 + n, "198.51.100.1", { route: `r${n}` }));
+  const first = hook.digest(1061);
+  assert.deepEqual([first.held_back, first.also.length], [19, 10]);
+  const second = hook.digest(1061.5);
+  assert.deepEqual([second.held_back, second.also.length], [8, 8]);
+  const named = [first, second].flatMap((alert) => [alert.route, ...alert.also.map((attack) => attack.route)]);
+  assert.deepEqual(named.sort(), Array.from({ length: 20 }, (_, n) => `r${n + 2}`).sort());
+  assert.equal(hook.digest(1062), null);
+});
+
 test("a held attack counts once whatever its cooldown", () => {
   const [hook] = hooks([{ name: "ops", url: "https://hooks.example.com/x", max_per_minute: 1 }]);
   assert.notEqual(hook.take(event(1000, "198.51.100.1", { route: "r0" })), null);

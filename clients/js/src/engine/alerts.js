@@ -192,34 +192,38 @@ export class Hook {
   }
 
   /** Once the minute has room, one alert for the most serious attack held back, naming up to MAX_NAMED of the
-   * others and counting the rest. null when nothing is held or the minute is still full. */
+   * others. held_back counts every other one; those it doesn't name stay held for the next. null when nothing is
+   * held or the minute is full. Attacks that aren't an enforced block or hold get only their half of the minute here
+   * too, and at least one alert a minute. */
   digest(now) {
-    if (!this.held.size || !this.#room(now, true)) return null;
+    const anySerious = [...this.held.values()].some((item) => serious(item.key));
+    if (!this.held.size || !this.#room(now, anySerious, true)) return null;
     this.recent.push(now);
     const ranked = [...this.held.keys()].sort((a, b) => {
       const ka = this.held.get(a).key, kb = this.held.get(b).key;
       return (serious(kb) - serious(ka)) || (this.#state(b).requests - this.#state(a).requests);
     });
-    const [first, ...others] = ranked;
-    const top = this.held.get(first);
-    const alert = this.#alert(top.key, this.#state(first), top.event);
-    alert.held_back = others.length + this.held_over;
-    alert.also = others.slice(0, MAX_NAMED).map((id) => {
+    const named = ranked.slice(0, 1 + MAX_NAMED);
+    const top = this.held.get(named[0]);
+    const alert = this.#alert(top.key, this.#state(named[0]), top.event);
+    alert.held_back = ranked.length - 1 + this.held_over;
+    alert.also = named.slice(1).map((id) => {
       const { key, event } = this.held.get(id);
       const full = this.#alert(key, this.#state(id), event);
       return Object.fromEntries(BRIEF.map((field) => [field, full[field]]));
     });
-    for (const id of ranked) {
+    for (const id of named) {
       if (this.attacks.has(id)) this.attacks.set(id, { last: now, requests: 0, first: null, addresses: new Set() });
+      this.held.delete(id);
     }
-    this.held.clear();
     this.held_over = 0;
     return alert;
   }
 
-  #room(ts, isSerious) {
+  #room(ts, isSerious, atLeastOne = false) {
     while (this.recent.length && ts - this.recent[0] >= 60) this.recent.shift();
-    return this.recent.length < (isSerious ? this.per_minute : Math.floor(this.per_minute / 2));
+    const limit = isSerious ? this.per_minute : Math.floor(this.per_minute / 2);
+    return this.recent.length < (atLeastOne ? Math.max(1, limit) : limit);
   }
 
   #state(id) {
@@ -292,6 +296,14 @@ export function summary(alert) {
 /** Slack reads <...> as a link or a mention, so the three characters it names are escaped. */
 const slackText = (text) => text.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;");
 
+/** One PagerDuty incident per attack. An alert that names attacks held back opens its own, so they aren't folded into
+ * an incident already open for the first one. */
+function dedupKey(alert) {
+  let key = `oluso:${alert.site}:${alert.route || "-"}:${alert.reason}:${alert.verdict}`;
+  if (alert.held_back) key = `oluso:held:${Math.trunc(Number(alert.last_seen) * 1000)}:${key.slice(6)}`;
+  return cut(key, 255);
+}
+
 /** The body the hook sends, as an object. */
 export function render(hook, alert) {
   if (hook.format === "event") return { ...alert };
@@ -301,7 +313,7 @@ export function render(hook, alert) {
   if (hook.format === "pagerduty") {
     return {
       routing_key: hook.routing_key, event_action: "trigger",
-      dedup_key: cut(`oluso:${alert.site}:${alert.route || "-"}:${alert.reason}:${alert.verdict}`, 255),
+      dedup_key: dedupKey(alert),
       payload: {
         summary: cut(text, 1024), source: alert.host, severity: serious ? "error" : "warning",
         timestamp: iso(alert.last_seen), component: alert.route || "", group: String(alert.reason),

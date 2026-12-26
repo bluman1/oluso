@@ -55,6 +55,14 @@
     "path": "stdout",
     "max_per_minute": 1,
     "cooldown_sec": 0
+   },
+   {
+    "name": "capped-pager",
+    "type": "webhook",
+    "format": "pagerduty",
+    "routing_key": "${PD_KEY}",
+    "max_per_minute": 1,
+    "cooldown_sec": 0
    }
   ]
  },
@@ -536,6 +544,67 @@
    "headers": {}
   },
   {
+   "event": 0,
+   "hook": "capped-pager",
+   "body": {
+    "routing_key": "0123456789abcdef0123456789abcdef",
+    "event_action": "trigger",
+    "dedup_key": "oluso:app.example.com:login:login-ip-pace:block",
+    "payload": {
+     "summary": "Oluso blocked 1 request to app.example.com on login (login-ip-pace) from 1 address since 2026-12-26 15:46:40 UTC.",
+     "source": "app.example.com",
+     "severity": "error",
+     "timestamp": "2026-12-26T15:46:40.250Z",
+     "component": "login",
+     "group": "login-ip-pace",
+     "class": "block",
+     "custom_details": {
+      "type": "oluso.alert",
+      "version": 1,
+      "hook": "capped-pager",
+      "site": "app.example.com",
+      "host": "app.example.com",
+      "route": "login",
+      "reason": "login-ip-pace",
+      "verdict": "block",
+      "enforced": true,
+      "requests": 1,
+      "addresses": 1,
+      "first_seen": 1798300000.25,
+      "last_seen": 1798300000.25,
+      "held_back": 0,
+      "also": [],
+      "event": {
+       "ts": 1798300000.25,
+       "reference": "ref-1798300000250",
+       "host": "app.example.com",
+       "method": "POST",
+       "path": "/login",
+       "ip": "198.51.100.1",
+       "country": "NL",
+       "asn": 64500,
+       "route": "login",
+       "action": "login",
+       "verdict": "block",
+       "enforced": true,
+       "score": 60,
+       "signals": [],
+       "limits": [
+        "login-ip-pace"
+       ],
+       "trust": "anonymous",
+       "fingerprint": "fp-test",
+       "policy": "test-policy 1",
+       "rulepack": "default 1",
+       "rulepack_digest": "0123456789ab",
+       "passable": false
+      }
+     }
+    }
+   },
+   "headers": {}
+  },
+  {
    "event": 1,
    "hook": "raw",
    "body": {
@@ -834,6 +903,67 @@
      "rulepack": "default 1",
      "rulepack_digest": "0123456789ab",
      "passable": false
+    }
+   },
+   "headers": {}
+  },
+  {
+   "event": 3,
+   "hook": "capped-pager",
+   "body": {
+    "routing_key": "0123456789abcdef0123456789abcdef",
+    "event_action": "trigger",
+    "dedup_key": "oluso:app.example.com:login:login-ip-pace:block",
+    "payload": {
+     "summary": "Oluso blocked 2 requests to app.example.com on login (login-ip-pace) from 2 addresses since 2026-12-26 15:46:50 UTC.",
+     "source": "app.example.com",
+     "severity": "error",
+     "timestamp": "2026-12-26T15:47:00.750Z",
+     "component": "login",
+     "group": "login-ip-pace",
+     "class": "block",
+     "custom_details": {
+      "type": "oluso.alert",
+      "version": 1,
+      "hook": "capped-pager",
+      "site": "app.example.com",
+      "host": "app.example.com",
+      "route": "login",
+      "reason": "login-ip-pace",
+      "verdict": "block",
+      "enforced": true,
+      "requests": 2,
+      "addresses": 2,
+      "first_seen": 1798300010.5,
+      "last_seen": 1798300020.75,
+      "held_back": 0,
+      "also": [],
+      "event": {
+       "ts": 1798300020.75,
+       "reference": "ref-1798300020750",
+       "host": "app.example.com",
+       "method": "POST",
+       "path": "/login",
+       "ip": "198.51.100.1",
+       "country": "NL",
+       "asn": 64500,
+       "route": "login",
+       "action": "login",
+       "verdict": "block",
+       "enforced": true,
+       "score": 60,
+       "signals": [],
+       "limits": [
+        "login-ip-pace"
+       ],
+       "trust": "anonymous",
+       "fingerprint": "fp-test",
+       "policy": "test-policy 1",
+       "rulepack": "default 1",
+       "rulepack_digest": "0123456789ab",
+       "passable": false
+      }
+     }
     }
    },
    "headers": {}
@@ -1305,6 +1435,92 @@
      "rulepack": "default 1",
      "rulepack_digest": "0123456789ab",
      "passable": false
+    }
+   },
+   "headers": {}
+  },
+  {
+   "event": 7,
+   "hook": "capped-pager",
+   "body": {
+    "routing_key": "0123456789abcdef0123456789abcdef",
+    "event_action": "trigger",
+    "dedup_key": "oluso:held:1798300400125:app.example.com:login:login-ip-pace:block",
+    "payload": {
+     "summary": "Oluso blocked 1 request to app.example.com on login (login-ip-pace) from 1 address since 2026-12-26 15:53:20 UTC. Also held back by max_per_minute: held 1 request to app.example.com on checkout (card_testing) from 1 address; would have challenged 1 request to api.example.com (headless_ua) from 1 address.",
+     "source": "app.example.com",
+     "severity": "error",
+     "timestamp": "2026-12-26T15:53:20.125Z",
+     "component": "login",
+     "group": "login-ip-pace",
+     "class": "block",
+     "custom_details": {
+      "type": "oluso.alert",
+      "version": 1,
+      "hook": "capped-pager",
+      "site": "app.example.com",
+      "host": "app.example.com",
+      "route": "login",
+      "reason": "login-ip-pace",
+      "verdict": "block",
+      "enforced": true,
+      "requests": 1,
+      "addresses": 1,
+      "first_seen": 1798300400.125,
+      "last_seen": 1798300400.125,
+      "held_back": 2,
+      "also": [
+       {
+        "site": "app.example.com",
+        "host": "app.example.com",
+        "route": "checkout",
+        "reason": "card_testing",
+        "verdict": "hold",
+        "enforced": true,
+        "requests": 1,
+        "addresses": 1,
+        "first_seen": 1798300402.5,
+        "last_seen": 1798300402.5
+       },
+       {
+        "site": "api.example.com",
+        "host": "api.example.com",
+        "route": null,
+        "reason": "headless_ua",
+        "verdict": "challenge",
+        "enforced": false,
+        "requests": 1,
+        "addresses": 1,
+        "first_seen": 1798300401.0,
+        "last_seen": 1798300401.0
+       }
+      ],
+      "event": {
+       "ts": 1798300400.125,
+       "reference": "ref-1798300400125",
+       "host": "app.example.com",
+       "method": "POST",
+       "path": "/login",
+       "ip": "198.51.100.3",
+       "country": "NL",
+       "asn": 64500,
+       "route": "login",
+       "action": "login",
+       "verdict": "block",
+       "enforced": true,
+       "score": 60,
+       "signals": [],
+       "limits": [
+        "login-ip-pace"
+       ],
+       "trust": "anonymous",
+       "fingerprint": "fp-test",
+       "policy": "test-policy 1",
+       "rulepack": "default 1",
+       "rulepack_digest": "0123456789ab",
+       "passable": false
+      }
+     }
     }
    },
    "headers": {}

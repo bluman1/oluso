@@ -63,6 +63,7 @@ The formats:
 - `slack` is `{"text": "..."}` for a Slack incoming webhook, with one sentence such as: Oluso blocked 37 requests to
   app.example.com on login (login-ip-pace) from 12 addresses since 2026-12-26 10:02:03 UTC.
 - `pagerduty` is an Events API v2 trigger. Its `dedup_key` names the attack, so PagerDuty keeps one incident for it.
+  An alert that names attacks held back opens an incident of its own.
   The severity is `error` for an enforced block or hold, and `warning` otherwise.
 - `ocsf` is an OCSF 1.10.0 Detection Finding (class 2004) for a SIEM, with `count`, `start_time`, and `end_time`. The
   host and the client's address are its observables, and Oluso's alert is under `unmapped.oluso`.
@@ -81,8 +82,10 @@ Many attacks at once, or one that keeps changing its route or reason, could stil
 at most `max_per_minute` alerts a minute. Alerts that aren't an enforced block or hold get at most half of that,
 rounded down, so a flood of challenges or shadow-mode alerts can't crowd out a real block. An attack held back keeps
 counting. Once the minute has room, the hook sends one alert for the most serious of them, with the most requests
-first. Its `also` names up to 10 of the others, and `held_back` says how many there were in all. In Python that alert
-goes within about 10 seconds of the minute having room. In JavaScript it goes with the next request Oluso flags, and a
+first. Its `also` names up to 10 of the others, and `held_back` says how many there were in all. The ones it doesn't
+name stay held for the next such alert. When all of them are cheap ones, that alert also comes out of their half, and
+with `max_per_minute` at `1` they get one alert a minute that way. In Python that alert goes within about 10 seconds
+of the minute having room. In JavaScript it goes with the next request Oluso flags, and a
 long-running Node.js process can call `runtime.alerter.digests()` on a timer for quiet spells.
 
 Two things follow from that. The requests counted after an attack's last alert are in no alert, so run `alert` over

@@ -26,6 +26,8 @@ SETTINGS = {"hooks": [
     # One alert a minute: shadow and challenge alerts get none of their own, and the rest wait to be named together.
     {"name": "capped", "type": "jsonl", "path": "stdout", "format": "slack", "max_per_minute": 1, "cooldown_sec": 0},
     {"name": "capped-raw", "type": "jsonl", "path": "stdout", "max_per_minute": 1, "cooldown_sec": 0},
+    {"name": "capped-pager", "type": "webhook", "format": "pagerduty", "routing_key": "${PD_KEY}", "max_per_minute": 1,
+     "cooldown_sec": 0},
 ]}
 
 
