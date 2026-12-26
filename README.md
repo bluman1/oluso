@@ -425,8 +425,8 @@ account name.
    python -m oluso dashboard app.log --policy oluso-policy.json
    ```
 
-   While it runs, schedule `alert` so a burst of blocks reaches a person the same hour; see
-   [Alerts and blocklists](docs/alerts-and-blocklists.md).
+   While it runs, set `ALERTS` so a burst of blocks reaches a person within the minute, in Slack, PagerDuty, a SIEM,
+   or a webhook, or schedule `alert` over the log; see [Alerts and blocklists](docs/alerts-and-blocklists.md).
 3. Report both to a person. Don't switch to `enforce` yourself. After a person approves, set `"mode": "enforce"`
    for the whole policy, or on one route at a time with the route's own `mode`.
 
@@ -470,7 +470,7 @@ account name.
 | `python -m oluso paths` | Works on the policy's `known_paths`. See [Attacks spread over many addresses](docs/spread-attacks.md). |
 | `python -m oluso contribute` | Writes one of your rules to a folder, ready to share. |
 | `npx oluso-shield dashboard LOG` or `python -m oluso dashboard LOG` | Writes `oluso-dashboard.html`, one page that shows the log's events by time, route, reason, and source. `--policy` adds each route's mode, and `--before` what changed since an earlier policy. See [The dashboard](docs/dashboard.md). |
-| `npx oluso-shield alert LOG --since 15m --min 100` or `python -m oluso alert ...` | Counts what Oluso flagged and exits with 3 when the blocks reach `--min`, for a scheduled alert in shadow mode. See [Alerts and blocklists](docs/alerts-and-blocklists.md). |
+| `npx oluso-shield alert LOG --since 15m --min 100` or `python -m oluso alert ...` | Counts what Oluso flagged and exits with 3 when the blocks reach `--min`, for a scheduled alert in shadow mode. `--hooks` sends it through `ALERTS` hooks, and `--test --hooks FILE` checks them. See [Alerts and blocklists](docs/alerts-and-blocklists.md). |
 | `npx oluso-shield blocklist LOG --min-blocks 50 --format cloudflare` or `python -m oluso blocklist ...` | Lists the networks Oluso blocked most, for an edge firewall: `plain`, `cloudflare`, `nginx`, or `ipset`. |
 | `python -m oluso.replay LOGS --policy oluso-policy.json` | Replays access logs through the policy. |
 | `python -m oluso.money EVENTS --rules money.json` | Replays deposits and payouts through the money rules. See [Money rules](docs/money.md). |
@@ -533,7 +533,7 @@ cookie, so use one of them where you can.
 | [Adapters](docs/adapters.md) | The Python adapters, settings, responses, challenge providers, the sidecar's API, and proxy configurations. |
 | [How it works](docs/how-it-works.md) | Every signal, limit, setting, and event field. |
 | [The dashboard](docs/dashboard.md) | The page `dashboard` builds from the event log, and how to get the log from each platform. |
-| [Alerts and blocklists](docs/alerts-and-blocklists.md) | A scheduled alert while shadow mode runs, and a firewall list of the networks Oluso blocked most. |
+| [Alerts and blocklists](docs/alerts-and-blocklists.md) | Alerts the app sends to Slack, PagerDuty, a SIEM, a webhook, or a file; a scheduled alert over the log; and a firewall list of the networks Oluso blocked most. |
 | [Starter policies](docs/templates.md) | What each template covers, and what the app reports to it. |
 | [Customizing](docs/customizing.md) | Your own rules, overrides, and how shared rule updates wait for review. |
 | [Attacks spread over many addresses](docs/spread-attacks.md) | Five opt-in rules for attacks that no single address gives away. |

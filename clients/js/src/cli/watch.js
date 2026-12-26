@@ -5,12 +5,14 @@
 // can tell someone while a policy is still in shadow mode. blocklist turns the networks Oluso blocked most into a list
 // an edge firewall loads, so a sender that keeps trying is stopped before it reaches the app.
 //
-//     npx oluso-shield alert app.log [--since 15m] [--min 100]
+//     npx oluso-shield alert app.log [--since 15m] [--min 100] [--hooks alerts.json]
+//     npx oluso-shield alert --test --hooks alerts.json [--hook NAME]
 //     docker logs --since 15m web 2>&1 | npx oluso-shield alert - --min 100 || send-the-alert
 //     npx oluso-shield blocklist app.log [--min-blocks 50] [--format plain|cloudflare|nginx|ipset]
 import { parseAddress, parseNetwork } from "../engine/ipaddress.js";
 import { compareText, head, iterate, SPACES, sortedText, strip, toInt } from "../engine/py.js";
 import { networkKey } from "../engine/request.js";
+import { Alerter, attackKey, loadAlerts } from "../engine/alerts.js";
 import { gather } from "./dashboard.js";
 
 const ALERT = 3;
@@ -19,7 +21,9 @@ const UNITS = { s: 1, m: 60, h: 3600, d: 86400 };
 const SINCE = new RegExp(`^([0-9]+(?:\\.[0-9]+)?)[${SPACES}]*([smhd]?)$`);
 const FORMATS = ["plain", "cloudflare", "nginx", "ipset"];
 
-export const ALERT_USAGE = `usage: oluso-shield alert LOG [LOG ...] [--since TIME] [--min N] [--top N]
+export const ALERT_USAGE = `usage: oluso-shield alert LOG [LOG ...] [--since TIME] [--min N] [--top N] [--hooks FILE]
+                          [--hook NAME]
+       oluso-shield alert --test --hooks FILE [--hook NAME]
 
 Says how many requests Oluso flagged, and exits 3 when the blocks reach a level.
 
@@ -27,6 +31,9 @@ Says how many requests Oluso flagged, and exits 3 when the blocks reach a level.
   --since TIME  only events this recent: 90s, 15m, 2h, or 1d; the whole log when left out
   --min N       blocks that raise the alert (exit status 3); 100 by default
   --top N       how many networks, hosts, and reasons to list; 5 by default
+  --hooks FILE  send the alert through these hooks when it's raised: a JSON file in the ALERTS format
+  --hook NAME   only the hook with this name
+  --test        send a test alert through the hooks, and exit
 `;
 
 export const BLOCKLIST_USAGE = `usage: oluso-shield blocklist LOG [LOG ...] [--since TIME] [--min-blocks N]
@@ -43,7 +50,7 @@ Lists the networks Oluso blocked most, for a firewall.
 `;
 
 // Each command's options, with their defaults. One whose default is a number takes a whole number.
-const ALERT_OPTIONS = { "--since": null, "--min": 100, "--top": 5 };
+const ALERT_OPTIONS = { "--since": null, "--min": 100, "--top": 5, "--hooks": null, "--hook": null, "--test": false };
 const BLOCKLIST_OPTIONS = { "--since": null, "--min-blocks": 50, "--format": "plain", "--set-name": "oluso-block",
   "--limit": 500 };
 
@@ -67,6 +74,11 @@ export function parse(argv, defaults) {
     const [name, given] = arg.startsWith("--") && arg.includes("=")
       ? [arg.slice(0, arg.indexOf("=")), arg.slice(arg.indexOf("=") + 1)] : [arg, null];
     if (!Object.hasOwn(defaults, name)) return { error: `unknown option ${arg}` };
+    if (typeof defaults[name] === "boolean") {
+      if (given !== null) return { error: `${name} takes no value` };
+      args[name] = true;
+      continue;
+    }
     const value = given ?? argv[++at];
     if (value === undefined) return { error: `${name} needs a value` };
     if (typeof defaults[name] === "number") {
@@ -81,7 +93,7 @@ export function parse(argv, defaults) {
       args[name] = value;
     }
   }
-  if (!args.help && !args.logs.length) return { error: "name at least one log" };
+  if (!args.help && !args.logs.length && !args["--test"]) return { error: "name at least one log" };
   return args;
 }
 
@@ -117,7 +129,52 @@ function most(counts, count) {
   return [...counts].sort(([, a], [, b]) => b - a).slice(0, Math.max(0, count));
 }
 
+async function hooksOf(args) {
+  const { readFile } = await import("node:fs/promises");
+  let text;
+  try {
+    text = await readFile(args["--hooks"], "utf8");
+  } catch (error) {
+    throw new Error(`ALERTS: can't read ${args["--hooks"]}: ${error.code === "ENOENT" ? "No such file or directory"
+      : error.message}`);
+  }
+  let hooks = loadAlerts(text, (name) => process.env[name]);
+  if (args["--hook"]) {
+    hooks = hooks.filter((hook) => hook.name === args["--hook"]);
+    if (!hooks.length) throw new Error(`--hook ${args["--hook"]}: ${args["--hooks"]} has no hook with that name`);
+  }
+  return hooks;
+}
+
+/** One alert for the blocks the command counted, in the same shape as the app's own alerts. */
+function summaryAlert(blocks, hookName) {
+  const keys = tally(blocks.map((item) => JSON.stringify(attackKey(item))));
+  const [host, route, reason] = JSON.parse(most(keys, 1)[0][0]);
+  const stamps = blocks.map((item) => Number(item.ts));
+  const latest = blocks.reduce((best, item) => (item.ts > best.ts ? item : best));
+  return {
+    type: "oluso.alert", version: 1, hook: hookName, host, route, reason, verdict: "block",
+    enforced: blocks.every((item) => item.enforced === true), requests: blocks.length,
+    addresses: new Set(blocks.filter((item) => typeof item.ip === "string").map((item) => item.ip)).size,
+    first_seen: stamps.reduce((a, b) => Math.min(a, b)), last_seen: stamps.reduce((a, b) => Math.max(a, b)),
+    event: { ...latest },
+  };
+}
+
 async function alert(args, out, err, stdin, clock) {
+  if ((args["--test"] || args["--hook"]) && !args["--hooks"]) {
+    throw new Error(`${args["--test"] ? "--test" : "--hook"} needs --hooks FILE`);
+  }
+  if (args["--test"]) {
+    const alerter = new Alerter(await hooksOf(args), { clock });
+    let failed = 0;
+    for (const [name, ok] of Object.entries(await alerter.test())) {
+      out(`${name}: ${ok ? "sent" : "failed"}\n`);
+      failed += ok ? 0 : 1;
+    }
+    return failed ? 1 : 0;
+  }
+  const hooks = args["--hooks"] ? await hooksOf(args) : [];
   const found = await events(args, stdin, clock);
   const verdicts = tally(found.map((item) => item.verdict));
   const [blocks, held, challenged] = FLAGGED.map((verdict) => verdicts.get(verdict) ?? 0);
@@ -137,6 +194,12 @@ async function alert(args, out, err, stdin, clock) {
   }
   if (blocks >= level) {
     out(`Alert: ${comma(blocks)} blocks reach the alert level of ${comma(level)}.\n`);
+    const alerter = new Alerter(hooks, { clock });
+    const blocked = found.filter((item) => item.verdict === "block");
+    for (const hook of blocked.length ? hooks : []) {
+      const ok = await alerter.deliver(hook, summaryAlert(blocked, hook.name));
+      out(ok ? `Sent the alert to ${hook.name}.\n` : `Couldn't send the alert to ${hook.name}.\n`);
+    }
     return ALERT;
   }
   out(`That is below the alert level of ${comma(level)} blocks.\n`);

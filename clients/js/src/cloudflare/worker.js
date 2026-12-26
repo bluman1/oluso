@@ -53,7 +53,8 @@ export function withOluso(worker, { settings = {}, counters = "OLUSO_COUNTERS", 
   if (typeof settings !== "function") checkSettings(settings);
   const fetch = guard((request, env, ctx) => handler.call(worker, request, env, ctx), {
     client: (request, env) => new Oluso(hooksWithRest({
-      edge: cloudflareEdge, ...options, runtime: new Runtime(workerSettings(settings, env ?? {}, counters, shards)) })),
+      edge: cloudflareEdge, ...options, runtime: new Runtime(workerSettings(settings, env ?? {}, counters, shards), {
+        lookup: (name) => (typeof env?.[name] === "string" ? env[name] : undefined) }) })),
     clientIp: cloudflareClientIp,
     waitUntil: (promise, env, ctx) => ctx?.waitUntil?.(promise),
     onDecision });
@@ -74,6 +75,7 @@ function checkSettings(settings) {
 export function workerSettings(settings, env, counters = "OLUSO_COUNTERS", shards = undefined) {
   const values = { ...(typeof settings === "function" ? settings(env) : settings) };
   if (values.POLICY == null && env.OLUSO_POLICY) values.POLICY = env.OLUSO_POLICY;
+  if (values.ALERTS == null && env.OLUSO_ALERTS) values.ALERTS = env.OLUSO_ALERTS;
   for (const [setting, variable] of SECRETS) {
     if (values[setting] == null && env[variable]) values[setting] = env[variable];
   }

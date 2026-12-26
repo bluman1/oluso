@@ -9,7 +9,7 @@
     python -m oluso contribute RULE_ID --rulepack rulepack.json --out DIR [replay options]
     python -m oluso paths learn access.log --host shop.example.com
     python -m oluso dashboard app.log [--policy policy.json] [--before old-policy.json] [--out oluso-dashboard.html]
-    python -m oluso alert app.log [--since 15m] [--min 100]
+    python -m oluso alert app.log [--since 15m] [--min 100] [--hooks alerts.json]
     python -m oluso blocklist app.log [--min-blocks 50] [--format plain|cloudflare|nginx|ipset]
     python -m oluso.replay ...        (see oluso/replay.py)
     python -m oluso.money ...         (see oluso/money.py)

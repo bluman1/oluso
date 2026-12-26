@@ -4,7 +4,8 @@ alert says how many requests Oluso flagged in a window and exits 3 when the bloc
 can tell someone while a policy is still in shadow mode. blocklist turns the networks Oluso blocked most into a list
 an edge firewall loads, so a sender that keeps trying is stopped before it reaches the app.
 
-    python -m oluso alert app.log [--since 15m] [--min 100]
+    python -m oluso alert app.log [--since 15m] [--min 100] [--hooks alerts.json]
+    python -m oluso alert --test --hooks alerts.json [--hook NAME]
     docker logs --since 15m web 2>&1 | python -m oluso alert - --min 100 || send-the-alert
     python -m oluso blocklist app.log [--min-blocks 50] [--format plain|cloudflare|nginx|ipset]
 """
@@ -17,6 +18,7 @@ import time
 from collections import Counter, defaultdict
 from typing import IO, List, Optional
 
+from .alerts import Alerter, attack_key, load_alerts
 from .dashboard import gather
 from .request import network_key
 
@@ -61,13 +63,53 @@ def _logs(parser) -> None:
 
 
 def add_alert_options(parser) -> None:
-    _logs(parser)
+    parser.add_argument("logs", nargs="*", metavar="LOG", help="a log with Oluso's event lines, or - for standard input")
+    parser.add_argument("--since", help="only events this recent: 90s, 15m, 2h, or 1d; the whole log when left out")
     parser.add_argument("--min", type=int, default=100,
                         help="blocks that raise the alert (exit status 3); 100 by default")
     parser.add_argument("--top", type=int, default=5, help="how many networks, hosts, and reasons to list")
+    parser.add_argument("--hooks", metavar="FILE",
+                        help="send the alert through these hooks when it's raised: a JSON file in the ALERTS format")
+    parser.add_argument("--hook", metavar="NAME", help="only the hook with this name")
+    parser.add_argument("--test", action="store_true", help="send a test alert through the hooks, and exit")
+
+
+def _hooks(args) -> List:
+    hooks = load_alerts(args.hooks)
+    if args.hook:
+        hooks = [hook for hook in hooks if hook.name == args.hook]
+        if not hooks:
+            raise ValueError(f"--hook {args.hook}: {args.hooks} has no hook with that name")
+    return hooks
+
+
+def _summary_alert(blocks: List[dict], hook_name: str) -> dict:
+    """One alert for the blocks the command counted, in the same shape as the app's own alerts."""
+    keys = Counter(attack_key(item) for item in blocks)
+    host, route, reason = keys.most_common(1)[0][0][:3]
+    stamps = [float(item["ts"]) for item in blocks]
+    return {
+        "type": "oluso.alert", "version": 1, "hook": hook_name, "host": host, "route": route, "reason": reason,
+        "verdict": "block", "enforced": all(item.get("enforced") is True for item in blocks), "requests": len(blocks),
+        "addresses": len({item.get("ip") for item in blocks if isinstance(item.get("ip"), str)}),
+        "first_seen": min(stamps), "last_seen": max(stamps), "event": dict(max(blocks, key=lambda i: i["ts"])),
+    }
 
 
 def alert_command(args, stdin: Optional[IO[bytes]] = None) -> int:
+    if args.test or args.hook:
+        if not args.hooks:
+            raise ValueError(f"{'--test' if args.test else '--hook'} needs --hooks FILE")
+    if args.test:
+        alerter = Alerter(_hooks(args))
+        failed = 0
+        for name, ok in alerter.test().items():
+            print(f"{name}: {'sent' if ok else 'failed'}")
+            failed += not ok
+        return 1 if failed else 0
+    if not args.logs:
+        raise ValueError("name a log, or - for standard input")
+    hooks = _hooks(args) if args.hooks else []
     found = _events(args, stdin)
     verdicts = Counter(item["verdict"] for item in found)
     blocks = [item for item in found if item["verdict"] == "block"]
@@ -84,6 +126,10 @@ def alert_command(args, stdin: Optional[IO[bytes]] = None) -> int:
         print("Reasons: " + ", ".join(f"{reason} {n:,}" for reason, n in reasons.most_common(args.top)))
     if len(blocks) >= args.min:
         print(f"Alert: {len(blocks):,} blocks reach the alert level of {args.min:,}.")
+        alerter = Alerter(hooks)
+        for hook in hooks if blocks else []:
+            ok = alerter.deliver(hook, _summary_alert(blocks, hook.name))
+            print(f"Sent the alert to {hook.name}." if ok else f"Couldn't send the alert to {hook.name}.")
         return ALERT
     print(f"That is below the alert level of {args.min:,} blocks.")
     return 0

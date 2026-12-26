@@ -32,6 +32,7 @@ Settings are the same for every adapter:
                       declares ("X-Oluso-Outcome")
     RETRY_AFTER       seconds a client is told to wait after a challenge it can't pass (120)
     LOG_EVENTS        log every verdict other than allow as JSON (True)
+    ALERTS            hooks that get an alert per attack: an object, JSON text, or a JSON file's path (none)
     FAIL_OPEN         let requests through when Oluso itself fails (True)
 
 Header names can be written as HTTP headers ("CF-Connecting-IP") or as Django and WSGI write them
@@ -53,6 +54,7 @@ from importlib import import_module
 from typing import Callable, Iterable, List, Mapping, Optional, Sequence, Tuple
 from urllib.parse import parse_qsl
 
+from ..alerts import Alerter, chain, load_alerts
 from ..body import load_json, multipart_fields
 from ..challenge import page, page_policy, pass_cookie
 from ..engine import Decision
@@ -71,7 +73,7 @@ DEFAULTS = {
     "MAX_BODY": 1024 * 1024, "CHECK_EVERY": 30, "TARGET_SALT": None, "LOG_EVENTS": True, "FAIL_OPEN": True,
     "RETRY_AFTER": 120,  # above the 10 to 60 second retry cap of agent pentest harnesses, so they give up
     "CHALLENGE_SECRET": None, "CHALLENGE_PATH": "/.oluso/challenge", "PROVIDER_SECRETS": {},
-    "CHALLENGE_PROVIDERS": [], "OUTCOME_HEADER": "X-Oluso-Outcome",
+    "CHALLENGE_PROVIDERS": [], "OUTCOME_HEADER": "X-Oluso-Outcome", "ALERTS": None,
 }
 BODY_METHODS = ("POST", "PUT", "PATCH", "DELETE")
 MAX_SUBMIT = 2048  # bytes; a token and an answer fit in a tenth of this
@@ -276,8 +278,11 @@ class Runtime:
         providers = conf["CHALLENGE_PROVIDERS"]
         if not isinstance(providers, (list, tuple)):
             raise ValueError('CHALLENGE_PROVIDERS is a list, as in ["myapp.oluso.AcmeProvider"]')
+        hooks = load_alerts(conf["ALERTS"])
+        self.alerter = Alerter(hooks, clock=clock) if hooks else None
         self.engine, self.watcher = build_engine(
-            conf["POLICY"], conf["RULEPACK"], store=store, sink=log_event if conf["LOG_EVENTS"] else None,
+            conf["POLICY"], conf["RULEPACK"], store=store,
+            sink=chain(log_event if conf["LOG_EVENTS"] else None, self.alerter),
             clock=clock, check_every=conf["CHECK_EVERY"], target_salt=salt.encode() if isinstance(salt, str) else salt,
             challenge_secret=secret, provider_secrets=self._provider_secrets(conf["PROVIDER_SECRETS"], providers),
             providers=providers)

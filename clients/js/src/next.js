@@ -7,9 +7,11 @@ import { answerFrom, inspect, withoutHeader } from "./web.js";
 /** For proxy.js or middleware.js. Returns the Response to send, or undefined when the request goes on. */
 export function olusoProxy({ onDecision, ...options } = {}) {
   const check = checker(options);
-  return async function proxy(request) {
-    const { state } = await check(request);
+  return async function proxy(request, event) {
+    const { client, state } = await check(request);
     onDecision?.(state.decision, request);
+    const alerts = client.alertsSent();
+    if (alerts) event?.waitUntil?.(alerts);
     return state.decision.stop ? answerFrom(state.decision.answer) : undefined;
   };
 }
@@ -21,6 +23,8 @@ export function olusoRoute({ after = (report) => { report(); }, ...options } = {
   const check = checker(options);
   return (handler) => async function olusoHandler(request, context) {
     const { client, state } = await check(request);
+    const alerts = client.alertsSent();
+    if (alerts) after(() => alerts);
     if (state.decision.stop) return answerFrom(state.decision.answer);
     let response;
     try {

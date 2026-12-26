@@ -45,6 +45,8 @@ export function guard(handler, { clientIp, waitUntil, onDecision, client, ...opt
     keep(request, rest);
     const state = await inspect(oluso, request, () => clientIp(request, ...rest));
     onDecision?.(state.decision, request);
+    const alerts = waitUntil ? oluso.alertsSent() : null;
+    if (alerts) waitUntil(alerts, ...rest);
     if (state.decision.stop) return answerFrom(state.decision.answer);
     states.set(request, state);
     const report = (status, outcome = null) => {

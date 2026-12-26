@@ -31,6 +31,7 @@
 //                       ("X-Oluso-Outcome")
 //     RETRY_AFTER       seconds a client is told to wait after a challenge it can't pass (120)
 //     LOG_EVENTS        log every verdict other than allow as JSON (true)
+//     ALERTS            hooks that get an alert per attack, as an object or JSON text (none); see alerts.js
 //     FAIL_OPEN         let requests through when Oluso itself fails (true)
 //
 // REDIS_URL, REDIS_TIMEOUT, and CHECK_EVERY are the Python adapters'. They're accepted and do nothing here: the store
@@ -40,6 +41,7 @@
 //
 // Header names can be written as HTTP headers ("CF-Connecting-IP") or as Django and WSGI write them
 // ("HTTP_CF_CONNECTING_IP").
+import { Alerter, chain, loadAlerts } from "./alerts.js";
 import { loadJson, multipartFields } from "./body.js";
 import { page, pagePolicy, passCookie } from "./challenge.js";
 import { Engine } from "./engine.js";
@@ -66,7 +68,7 @@ export const DEFAULTS = {
   MAX_BODY: 1024 * 1024, CHECK_EVERY: 30, TARGET_SALT: null, LOG_EVENTS: true, FAIL_OPEN: true,
   RETRY_AFTER: 120, // above the 10 to 60 second retry cap of agent pentest harnesses, so they give up
   CHALLENGE_SECRET: null, CHALLENGE_PATH: "/.oluso/challenge", PROVIDER_SECRETS: {},
-  CHALLENGE_PROVIDERS: [], OUTCOME_HEADER: "X-Oluso-Outcome",
+  CHALLENGE_PROVIDERS: [], OUTCOME_HEADER: "X-Oluso-Outcome", ALERTS: null,
 };
 const BODY_METHODS = new Set(["POST", "PUT", "PATCH", "DELETE"]);
 const MAX_SUBMIT = 2048; // bytes; a token and an answer fit in a tenth of this
@@ -251,8 +253,9 @@ export class Runtime {
   #warnedNoAddress = false;
   #random;
 
-  /** store, when given, takes the place of the STORE setting. clock, random, and fetch are the engine's. */
-  constructor(settings, { store = null, clock = unixTime, random = randomBytes, fetch } = {}) {
+  /** store, when given, takes the place of the STORE setting. clock, random, and fetch are the engine's. lookup
+   * reads the ${NAME} values in ALERTS: the environment by default. */
+  constructor(settings, { store = null, clock = unixTime, random = randomBytes, fetch, lookup = environment } = {}) {
     const conf = this.conf = settingsFrom(settings);
     const secret = conf.CHALLENGE_SECRET || environment("OLUSO_CHALLENGE_SECRET") || null;
     for (const name of ["POLICY", "RULEPACK"]) {
@@ -263,8 +266,11 @@ export class Runtime {
     }
     const policy = conf.POLICY instanceof Policy ? conf.POLICY : loadPolicy(conf.POLICY);
     const rulepack = conf.RULEPACK instanceof Rulepack ? conf.RULEPACK : loadRulepack(conf.RULEPACK || null);
+    const hooks = loadAlerts(conf.ALERTS, lookup);
+    this.alerter = hooks.length ? new Alerter(hooks, { clock, fetch }) : null;
     this.engine = new Engine(policy, rulepack, {
-      store: new GuardedStore(openStore(store ?? conf.STORE)), sink: conf.LOG_EVENTS ? logEvent : null, clock,
+      store: new GuardedStore(openStore(store ?? conf.STORE)),
+      sink: chain(conf.LOG_EVENTS ? logEvent : null, this.alerter?.sink), clock,
       target_salt: conf.TARGET_SALT || "", challenge_secret: secret,
       provider_secrets: Runtime.#providerSecrets(conf), providers: conf.CHALLENGE_PROVIDERS, random, fetch });
     if (!secret && policy.challenge.provider) {

@@ -89,6 +89,12 @@ export class Oluso {
     this.headers = { "Content-Type": "application/json", ...(token ? { Authorization: `Bearer ${token}` } : {}) };
   }
 
+  /** A promise for the alerts the runtime is sending, or null when there are none. An adapter on a platform that
+   * ends work with the response hands it to waitUntil. */
+  alertsSent() {
+    return this.#local?.runtime.alerter?.pending() ?? null;
+  }
+
   /** Asks the sidecar, or the runtime, about a request. Never throws: a failure lets the request through, or stops
    * it with a 503 when failOpen is false. With runtime, native is the request the app got, for the runtime's
    * KEY_PROVIDER and TRUST_PROVIDER. */

@@ -28,8 +28,9 @@ To write a starter policy from the app's routes, run `npx oluso-shield init` in 
 To see what Oluso decided, save the app's log and run `npx oluso-shield dashboard app.log`. It writes one HTML page
 from the events in the log. [The dashboard](../../docs/dashboard.md) describes it.
 
-To hear about a burst of blocks while the policy is in shadow mode, schedule `npx oluso-shield alert app.log --since
-15m`, which exits with 3 when the blocks reach `--min`. `npx oluso-shield blocklist app.log --format cloudflare` lists
+To hear about a burst of blocks while the policy is in shadow mode, set the `ALERTS` setting, and the runtime sends an
+alert per attack to Slack, PagerDuty, a SIEM, or a webhook. Or schedule `npx oluso-shield alert app.log --since 15m`,
+which exits with 3 when the blocks reach `--min`. `npx oluso-shield blocklist app.log --format cloudflare` lists
 the networks Oluso blocked most, for an edge firewall. [Alerts and blocklists](../../docs/alerts-and-blocklists.md)
 covers both.
 

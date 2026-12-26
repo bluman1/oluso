@@ -359,6 +359,8 @@ export interface Settings {
   LOG_EVENTS?: boolean;
   /** Let requests through when Oluso itself fails. Default: true */
   FAIL_OPEN?: boolean;
+  /** Hooks that get an alert per attack, as an object or JSON text. See docs/alerts-and-blocklists.md. */
+  ALERTS?: AlertSettings | string | null;
   /** The Python adapters' settings, which do nothing here. */
   REDIS_URL?: string | null;
   REDIS_TIMEOUT?: number;
@@ -368,6 +370,8 @@ export interface Settings {
 export interface RuntimeOptions extends Pick<EngineOptions, "clock" | "random" | "fetch"> {
   /** Takes the place of the STORE setting. */
   store?: Store | null;
+  /** Reads the ${NAME} values in ALERTS. Default: the environment. */
+  lookup?: (name: string) => string | undefined;
 }
 
 /** What the platform knows about the connection. */
@@ -409,6 +413,8 @@ export class Runtime {
   constructor(settings: Settings, options?: RuntimeOptions);
   readonly engine: Engine;
   readonly conf: Required<Settings>;
+  /** Sends the ALERTS setting's alerts, or null without it. */
+  readonly alerter: Alerter | null;
   /** TRUSTED_PROXIES, parsed. */
   readonly proxies: readonly object[];
   /** The challenge path, in canonical form. */
@@ -460,3 +466,42 @@ export interface Logger {
 
 /** Send the engine's log lines somewhere other than the console. Returns the logger it replaces. */
 export function setLogger(logger: Logger): Logger;
+
+/** One place alerts go. ${NAME} in url, headers, secret, and routing_key is read from the environment. */
+export interface AlertHook {
+  name: string;
+  type?: "webhook" | "jsonl";
+  url?: string;
+  /** A jsonl hook's file, or stdout or stderr. A file needs Node.js, Bun, or Deno. */
+  path?: string;
+  format?: "event" | "ocsf" | "slack" | "pagerduty";
+  routing_key?: string;
+  verdicts?: Array<"block" | "hold" | "challenge">;
+  shadow?: boolean;
+  hosts?: string[];
+  routes?: string[];
+  headers?: Record<string, string>;
+  secret?: string;
+  timeout_ms?: number;
+  max_retries?: number;
+  cooldown_sec?: number;
+}
+
+export interface AlertSettings {
+  hooks: AlertHook[];
+}
+
+export class Alerter {
+  constructor(hooks: unknown[], options?: { queue?: number; clock?: () => number; fetch?: typeof fetch;
+    sleep?: (seconds: number) => Promise<void> });
+  readonly dropped: number;
+  readonly sent: Record<string, number>;
+  readonly failed: Record<string, number>;
+  pending(): Promise<void> | null;
+  flush(): Promise<void>;
+  test(name?: string | null): Promise<Record<string, boolean>>;
+}
+
+export function loadAlerts(value: AlertSettings | string | null | undefined,
+  lookup?: (name: string) => string | undefined): unknown[];
+

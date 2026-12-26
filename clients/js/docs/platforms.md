@@ -77,7 +77,8 @@ npx wrangler secret put OLUSO_CHALLENGE_SECRET
   both. Under `wrangler dev`, a client can send `CF-Connecting-IP` itself, so test limits locally with that in mind.
 - The runtime takes `OLUSO_TARGET_SALT`, `OLUSO_CHALLENGE_SECRET`, `OLUSO_TURNSTILE_SECRET`, `OLUSO_HCAPTCHA_SECRET`,
   `OLUSO_RECAPTCHA_V2_SECRET`, and `OLUSO_RECAPTCHA_V3_SECRET` from `env`. `OLUSO_POLICY` can hold the policy's JSON in
-  place of the `POLICY` setting.
+  place of the `POLICY` setting, and `OLUSO_ALERTS` the `ALERTS` hooks' JSON. A `${NAME}` in the hooks is read from
+  `env`, so webhook addresses and keys can be secrets.
 - `settings` can be a function of `env`, for settings that come from bindings: `settings: (env) => ({ ... })`.
   Settings given as an object are checked when the Worker loads, so a misspelled name or a bad policy stops
   `wrangler dev` and the deploy. Settings from a function are checked at the first request.

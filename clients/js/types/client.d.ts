@@ -128,4 +128,6 @@ export class Oluso<Req = any> {
   record(reference: string | Decision | null, details: RecordDetails): Promise<boolean>;
   /** Records what a RequestState holds, once the app has answered. */
   finish(state: RequestState, status: number, headerOutcome?: string | null): Promise<boolean>;
+  /** The alerts the runtime is sending, or null when there are none. Hand it to the platform's waitUntil. */
+  alertsSent(): Promise<void> | null;
 }

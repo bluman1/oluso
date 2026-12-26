@@ -8,6 +8,7 @@ export { loadPolicy, Policy, PolicyError } from "./policy.js";
 export { Expected, HCaptcha, Provider, RecaptchaV2, RecaptchaV3, Result, Turnstile } from "./providers.js";
 export { networkBlock, networkKey, Request, splitTarget } from "./request.js";
 export { loadRulepack, Rulepack, RulepackError } from "./rulepack.js";
+export { Alerter, loadAlerts } from "./alerts.js";
 export { Answer, pickClientIp, Runtime, settingsFrom, StoreUnavailable } from "./runtime.js";
 export { Signal } from "./signals.js";
 export { flagRank, MemoryStore } from "../stores/memory.js";

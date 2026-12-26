@@ -46,6 +46,7 @@ Every adapter takes the same dictionary. Only `POLICY` is required.
 | `RETRY_AFTER` | `120` | Seconds a client is told to wait after a challenge it can't pass. |
 | `CHECK_EVERY` | `30` | Seconds between checks for a changed policy or rule pack. |
 | `LOG_EVENTS` | `True` | Log every verdict other than `allow` as one line of JSON. |
+| `ALERTS` | none | Hooks that get an alert per attack: an object, its JSON text, or a JSON file's path. See [Alerts from the app](alerts-and-blocklists.md#alerts-from-the-app). |
 | `FAIL_OPEN` | `True` | Let requests through when Oluso itself fails, unless what they carry earns a block. |
 
 A misspelled setting name stops the app at startup, so a typo can't switch a setting off. Header names can be
