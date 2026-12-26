@@ -225,6 +225,30 @@ class ReaderTests(unittest.TestCase):
         record.update(_COMM="sshd-session", _UID="0")
         self.assertEqual(len(read(json.dumps(record))), 1)
 
+    def test_after_a_session_a_new_sshd_process_on_its_port_is_a_new_connection(self):
+        ip, start = "198.51.100.4", at("2026-12-26 10:00:00")
+
+        def record(n, text, pid, uid="0"):
+            return json.dumps({"__REALTIME_TIMESTAMP": str(int((start + n) * 1_000_000)), "_HOSTNAME": "web2",
+                               "SYSLOG_IDENTIFIER": "sshd", "_COMM": "sshd", "_PID": pid, "_UID": uid,
+                               "MESSAGE": text})
+
+        signed_in = record(0, f"Accepted publickey for ops from {ip} port 5022 ssh2: ED25519 SHA256:abc", "10")
+        # The session writes its closing lines as the user who signed in: they close the connection, and add nothing.
+        bye = record(60, f"Received disconnect from {ip} port 5022:11: disconnected by user", "11", uid="1000")
+        later = [record(200, f"Invalid user a from {ip} port 5022", "12"),
+                 record(201, f"Connection closed by invalid user a {ip} port 5022 [preauth]", "12"),
+                 record(300, f"Connection closed by {ip} port 5022 [preauth]", "13"),
+                 record(400, f"Accepted publickey for ops from {ip} port 5022 ssh2: ED25519 SHA256:abc", "14")]
+        self.assertEqual([e.kind for e in read(signed_in, bye, *later)], ["accepted", "attempt", "left", "accepted"])
+        # Without the session's closing lines: a line before sign-in from another process is a new connection.
+        self.assertEqual([e.kind for e in read(signed_in, *later[2:])], ["accepted", "left", "accepted"])
+        # A line that closes without [preauth] comes from a session as well, so only the closed session tells it
+        # apart.
+        plain = record(300, f"Connection closed by {ip} port 5022", "13")
+        self.assertEqual([e.kind for e in read(signed_in, bye, plain)], ["accepted", "left"])
+        self.assertEqual(read(record(5, f"Invalid user b from {ip} port 7", "15", uid="1000")), [])
+
     def test_a_new_sshd_process_on_the_same_port_is_a_new_connection(self):
         ip = "203.0.113.5"
         events = read(
